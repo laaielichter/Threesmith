@@ -779,8 +779,8 @@ export const SCENE_RULES: Rule[] = [
     check(ctx, report) {
       const deg = String.raw`-?(?:45|90|180|270|360)(?![\d.])`;
       for (const f of ctx.three) {
-        for (const m of f.text.matchAll(new RegExp(String.raw`\.rotation\s*\.\s*[xyz]\s*[-+]?=(?!=)\s*(${deg})|\.rotation\s*\.\s*set\s*\(\s*(?:[^,()]+,\s*){0,2}(${deg})\s*[,)]`, "g"))) {
-          const d = Math.abs(Number(m[1] ?? m[2]));
+        for (const m of f.text.matchAll(new RegExp(String.raw`\.rotation\s*\.\s*[xyz]\s*[-+]?=(?!=)\s*(${deg})|\.rotation\s*\.\s*set\s*\(\s*(?:[^,()]+,\s*){0,2}(${deg})\s*[,)]|\.rotate[XYZ]\s*\(\s*(${deg})\s*\)`, "g"))) {
+          const d = Math.abs(Number(m[1] ?? m[2] ?? m[3]));
           report(f, m.index ?? 0, { message: `Rotations are in radians; ${d} here is about ${(d / (2 * Math.PI)).toFixed(0)} turns, not ${d} degrees.`, fix: `Use radians: THREE.MathUtils.degToRad( ${d} ) (${{ 45: "Math.PI / 4", 90: "Math.PI / 2", 180: "Math.PI", 270: "Math.PI * 1.5", 360: "Math.PI * 2" }[d]}).` });
         }
       }

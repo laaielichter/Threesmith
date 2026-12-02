@@ -270,8 +270,8 @@ export const CASES: RuleCase[] = [
   },
   {
     id: "rotation-degrees",
-    fire: { "a.js": `${T}mesh.rotation.x = 90;\ncube.rotation.set(0, 180, 0);\n` },
-    quiet: { "a.js": `${T}mesh.rotation.x = Math.PI / 2;\ncube.rotation.set(0, 1.5, 0);\nmesh.rotation.y = 0.90;\n` },
+    fire: { "a.js": `${T}mesh.rotation.x = 90;\ncube.rotation.set(0, 180, 0);\nmesh.rotateX(-90);\nmesh.rotateY(180);\nmesh.geometry.rotateX(-90);\n` },
+    quiet: { "a.js": `${T}mesh.rotation.x = Math.PI / 2;\ncube.rotation.set(0, 1.5, 0);\nmesh.rotation.y = 0.90;\nmesh.rotateX(Math.PI / 2);\nmesh.rotateX(-Math.PI / 2);\nmesh.rotateY(0.5);\nmesh.rotateY(delta * 2);\nmesh.rotateZ(angle);\nmesh.rotateX(90.5);\nmesh.rotateX(0.90);\nmesh.rotateY(1800);\nmesh.rotateX(THREE.MathUtils.degToRad(90));\n` },
   },
   {
     id: "linewidth-ignored",
