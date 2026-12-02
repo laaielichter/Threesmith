@@ -22,6 +22,7 @@ draws, and builds the 3D models it needs. Local, free, MIT.</p>
   <a href="https://laaielichter.github.io/Threesmith/library.html">1000-model library</a> ·
   <a href="https://laaielichter.github.io/Threesmith/models.html">Models</a> ·
   <a href="examples/agent-mistakes">Example</a> ·
+    <a href="docs/translations/README.zh-TW.md">Translations</a> ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 <p align="center">
