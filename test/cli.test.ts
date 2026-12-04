@@ -19,6 +19,17 @@ describe("ci receipt", () => {
 });
 
 describe.skipIf(!existsSync("dist/cli.js"))("built cli", () => {
+  it("suggests close lesson ids and keeps exit code 1", () => {
+    for (const id of ["rendering/opacity-needs-transparen", "opacity-needs-transparent"]) {
+      const r = spawnSync("node", ["dist/cli.js", "lessons", "--id", id]);
+      expect(r.status).toBe(1);
+      expect(r.stdout.toString()).toContain("Did you mean rendering/opacity-needs-transparent?");
+    }
+    const none = spawnSync("node", ["dist/cli.js", "lessons", "--id", "zzz"]);
+    expect(none.status).toBe(1);
+    expect(none.stdout.toString().trim()).toBe("no lesson zzz");
+  });
+
   it("model build refuses an --out that is not .glb before writing anything (#52)", () => {
     const dir = project({});
     for (const name of ["x.txt", "x.gltf", "x", "x.GLB"]) {

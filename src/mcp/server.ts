@@ -29,9 +29,9 @@ import { formatJournal, formatUndo, readJournal, undoJournal, writeFiles } from 
 import { checkTypes, formatTypes } from "../types/types.js";
 import { formatErrors, listSessions, pageOp, startSession, stopSession, type PageOp } from "../session/session.js";
 import { LESSON_TOPICS } from "../lessons/types.js";
-import { findLesson, lessonsForError, lessonsForRule, searchLessons, type LessonHit } from "../lessons/search.js";
+import { findLesson, lessonsForError, lessonsForRule, searchLessons, suggestLessonIds, type LessonHit } from "../lessons/search.js";
 import { formatLesson, formatLessonList } from "../lessons/format.js";
-import { addLocalLesson, recordLessonFeedback, type LessonInput } from "../lessons/local.js";
+import { addLocalLesson, readLocal, recordLessonFeedback, type LessonInput } from "../lessons/local.js";
 import { lessonHintsForMessages, lessonHintsForRules } from "../lessons/hints.js";
 import type { PageOptions } from "../check/page.js";
 import { parsePlaySteps } from "../check/steps.js";
@@ -1692,8 +1692,12 @@ export function createServer(options: ServerOptions = {}): McpServer {
             const c = recordLessonFeedback(id, verdict);
             return text(`recorded: ${id} ${verdict} (helped ${c.helped}, wrong ${c.wrong} on this machine)`);
           }
-          const hit = findLesson(id);
-          return hit ? text(formatLesson(hit)) : failure(`no lesson ${id}; three_lessons with query lists them.`);
+          const local = readLocal();
+          const hit = findLesson(id, local);
+          if (hit) return text(formatLesson(hit));
+          const suggestions = suggestLessonIds(id, local);
+          const hint = suggestions.length ? `. Did you mean ${suggestions.join(", ")}?` : "";
+          return failure(`no lesson ${id}${hint}${suggestions.length ? " three_lessons with query lists them." : "; three_lessons with query lists them."}`);
         }
         let hits: LessonHit[];
         if (error) hits = lessonsForError(error, { limit: max });

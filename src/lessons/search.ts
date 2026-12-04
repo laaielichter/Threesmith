@@ -1,3 +1,4 @@
+import { levenshtein } from "../api/lookup.js";
 import { withoutPlaceholders } from "./anonymize.js";
 import { bundledLessons } from "./library.js";
 import type { Lesson, LessonStats, LessonTopic, LocalData } from "./types.js";
@@ -148,4 +149,21 @@ export function lessonsForRule(rule: string, options: Omit<SearchOptions, "topic
 export function findLesson(id: string, local?: LocalData): LessonHit | undefined {
   const found = allLessons(local).find((l) => l.lesson.id === id.trim());
   return found && { ...found, score: 1, ...statsOf(found.lesson.id, local) };
+}
+
+/** Close lesson ids for an unknown --id, including ids typed without their topic. */
+export function suggestLessonIds(id: string, local?: LocalData): string[] {
+  const typed = id.trim().toLowerCase();
+  if (!typed) return [];
+  const suggestions = allLessons(local)
+    .map(({ lesson }) => {
+      const candidate = lesson.id.toLowerCase();
+      const shortId = candidate.slice(candidate.indexOf("/") + 1);
+      const distance = Math.min(levenshtein(typed, candidate, 4), levenshtein(typed, shortId, 4));
+      return { id: lesson.id, distance };
+    })
+    .filter(({ distance }) => distance <= 3)
+    .sort((a, b) => a.distance - b.distance || a.id.localeCompare(b.id))
+    .slice(0, 3);
+  return suggestions.map(({ id: suggestion }) => suggestion);
 }

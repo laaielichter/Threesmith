@@ -131,6 +131,19 @@ describe("mcp server", () => {
 });
 
 describe("lessons over mcp", () => {
+  it("suggests a close id when an unknown lesson id is requested", async () => {
+    const c = await client();
+    const typo = await c.callTool({ name: "three_lessons", arguments: { id: "rendering/opacity-needs-transparen" } });
+    expect(typo.isError).toBe(true);
+    expect(textOf(typo)).toContain("Did you mean rendering/opacity-needs-transparent?");
+    const missingTopic = await c.callTool({ name: "three_lessons", arguments: { id: "opacity-needs-transparent" } });
+    expect(missingTopic.isError).toBe(true);
+    expect(textOf(missingTopic)).toContain("Did you mean rendering/opacity-needs-transparent?");
+    const none = await c.callTool({ name: "three_lessons", arguments: { id: "zzz" } });
+    expect(none.isError).toBe(true);
+    expect(textOf(none)).not.toContain("Did you mean");
+  });
+
   it("finds lessons by error and words, records verdicts and keeps scrubbed local lessons", async () => {
     const c = await client();
     const e = await c.callTool({ name: "three_lessons", arguments: { error: "Multiple instances of Three.js being imported." } });

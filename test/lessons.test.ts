@@ -7,7 +7,7 @@ import { formatLesson, formatLessonList } from "../src/lessons/format.js";
 import { lessonHintsForMessages, lessonHintsForRules, MAX_HINTS } from "../src/lessons/hints.js";
 import { bundledLessons, lessonsFile, parseLessons } from "../src/lessons/library.js";
 import { addLocalLesson, errorTemplate, LessonError, listLocal, localFile, readLocal, recordLessonFeedback, removeLocalLesson } from "../src/lessons/local.js";
-import { findLesson, lessonsForError, lessonsForRule, QUIET_AFTER_WRONG, searchLessons } from "../src/lessons/search.js";
+import { findLesson, lessonsForError, lessonsForRule, QUIET_AFTER_WRONG, searchLessons, suggestLessonIds } from "../src/lessons/search.js";
 import { LESSON_TOPICS } from "../src/lessons/types.js";
 import { RULES } from "../src/review/rules.js";
 
@@ -152,6 +152,20 @@ describe("rules and ids", () => {
   it("find a lesson by id", () => {
     expect(findLesson("color/srgb-color-textures")?.lesson.topic).toBe("color");
     expect(findLesson("color/nope")).toBeUndefined();
+  });
+
+  it("suggest close lesson ids for typos and ids without a topic", () => {
+    const expected = "rendering/opacity-needs-transparent";
+    expect(suggestLessonIds("rendering/opacity-needs-transparen")).toContain(expected);
+    expect(suggestLessonIds("opacity-needs-transparent")).toEqual([expected]);
+    expect(suggestLessonIds("zzz")).toEqual([]);
+  });
+
+  it("include local lessons in id suggestions", () => {
+    const { lesson } = addLocalLesson({ title: "Dispose unused render targets", fix: "Dispose render targets when they are no longer used.", topic: "rendering" });
+    const local = readLocal();
+    expect(suggestLessonIds(lesson.id.slice("local/".length), local)).toContain(lesson.id);
+    expect(findLesson(lesson.id, local)?.lesson.id).toBe(lesson.id);
   });
 });
 
