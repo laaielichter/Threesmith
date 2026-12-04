@@ -286,6 +286,22 @@ describe.skipIf(!existsSync("dist/cli.js"))("built cli", () => {
     const record = spawnSync("node", ["dist/cli.js", "lessons", "--id", "shadows/acne-and-bias", "--verdict", "helped"]);
     expect(record.status).toBe(0);
     expect(record.stdout.toString()).toContain("recorded: shadows/acne-and-bias helped");
+
+    const typoRule = spawnSync("node", ["dist/cli.js", "lessons", "--rule", "shader-uniform-not-objec"]);
+    expect(typoRule.status).toBe(2);
+    expect(typoRule.stderr.toString()).toContain('unknown rule "shader-uniform-not-objec". Did you mean shader-uniform-not-object? (threesmith rules lists them)');
+
+    const unknownRule = spawnSync("node", ["dist/cli.js", "lessons", "--rule", "no-such-rule"]);
+    expect(unknownRule.status).toBe(2);
+    expect(unknownRule.stderr.toString()).toContain('unknown rule "no-such-rule" (threesmith rules lists them)');
+    expect(unknownRule.stderr.toString()).not.toContain("Did you mean");
+
+    const quietRule = spawnSync("node", ["dist/cli.js", "lessons", "--rule", "compute-face-normals"]);
+    expect(quietRule.status).toBe(1);
+    expect(quietRule.stdout.toString()).toContain('no lessons for "compute-face-normals"');
+
+    const knownRule = spawnSync("node", ["dist/cli.js", "lessons", "--rule", "shader-uniform-not-object"]);
+    expect(knownRule.status).toBe(0);
   });
 
   it("rejects invalid model lint budgets and accepts valid ones", () => {

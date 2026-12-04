@@ -145,6 +145,21 @@ describe("lessons over mcp", () => {
     expect(textOf(v)).toContain("helped 1");
     const x = await c.callTool({ name: "three_explain", arguments: { message: "THREE.WebGLRenderer: Context Lost." } });
     expect(textOf(x)).toContain("lesson ");
+
+    const typoRule = await c.callTool({ name: "three_lessons", arguments: { rule: "shader-uniform-not-objec" } });
+    expect(typoRule.isError).toBe(true);
+    expect(textOf(typoRule)).toBe('unknown rule "shader-uniform-not-objec". Did you mean shader-uniform-not-object? (threesmith rules lists them)');
+
+    const unknownRule = await c.callTool({ name: "three_lessons", arguments: { rule: "no-such-rule" } });
+    expect(unknownRule.isError).toBe(true);
+    expect(textOf(unknownRule)).toBe('unknown rule "no-such-rule" (threesmith rules lists them)');
+
+    const quietRule = await c.callTool({ name: "three_lessons", arguments: { rule: "compute-face-normals" } });
+    expect(quietRule.isError).toBe(true);
+    expect(textOf(quietRule)).toContain('no lessons for "compute-face-normals"');
+
+    const knownRule = await c.callTool({ name: "three_lessons", arguments: { rule: "shader-uniform-not-object" } });
+    expect(knownRule.isError).toBeFalsy();
   });
 });
 

@@ -14,7 +14,7 @@ import { fix, formatFix } from "../review/fix.js";
 import { review, reviewAsync } from "../review/review.js";
 import { formatCompact, formatFinding } from "../review/compact.js";
 import { formatDelta, reviewDelta } from "../review/delta.js";
-import { RULES } from "../review/rules.js";
+import { RULES, unknownRuleMessage } from "../review/rules.js";
 import { formatMigrateWrite, migrateWrite } from "../migrate/write.js";
 import { formatMigrate } from "../migrate/format.js";
 import { formatRender, renderModel, RENDER_LIMITS } from "../model/render.js";
@@ -1686,6 +1686,10 @@ export function createServer(options: ServerOptions = {}): McpServer {
     },
     async ({ query, error, rule, id, topic, verdict, limit }) =>
       guard(() => {
+        if (rule !== undefined) {
+          const msg = unknownRuleMessage(rule);
+          if (msg) return failure(msg);
+        }
         const max = limit ?? (tier === "cheap" ? 5 : 12);
         if (id) {
           if (verdict) {
