@@ -32,7 +32,7 @@ import { checkAssets, formatAssets } from "./scan/assets.js";
 import { decoderWrites, decodersBroken, formatDecoders, planDecoders } from "./decoders/decoders.js";
 import { formatOptimize, formatValidation, optimizeGltf, validateGltf } from "./gltf/gltf.js";
 import { collect } from "./review/source.js";
-import { RULES } from "./review/rules.js";
+import { RULES, suggestRule, unknownRuleMessage } from "./review/rules.js";
 import { assertInsideReal, formatJournal, formatUndo, readJournal, undoJournal, writeFiles } from "./project/journal.js";
 import { applyFeedback, formatLearned } from "./learn/feedback.js";
 import { envFlag } from "./mcp/toolsets.js";
@@ -153,22 +153,6 @@ function wholeNumberBetween(name: string, value: string, min: number, max: numbe
   const n = value.trim() === "" ? NaN : Number(value);
   if (!Number.isInteger(n) || n < min || n > max) throw new Error(`${name} must be a whole number from ${min} to ${max} (got "${value}")`);
   return n;
-}
-
-function suggestRule(name: string): string | undefined {
-  const lower = name.toLowerCase();
-  let best: { id: string; d: number } | undefined;
-  for (const r of RULES) {
-    const rLower = r.id.toLowerCase();
-    const d = levenshtein(lower, rLower, 4);
-    if (d <= 3 || rLower.includes(lower)) {
-      const score = d <= 3 ? d : 4;
-      if (!best || score < best.d || (score === best.d && r.id.length < best.id.length)) {
-        best = { id: r.id, d: score };
-      }
-    }
-  }
-  return best?.id;
 }
 
 function parseRuleList(raw: string, flag: string): string[] {
@@ -1029,6 +1013,10 @@ export function buildProgram(): Command {
       }
       if (o.topic !== undefined && !(LESSON_TOPICS as readonly string[]).includes(o.topic)) {
         throw new Error(`--topic must be one of ${LESSON_TOPICS.join(", ")} (got "${o.topic}")`);
+      }
+      if (o.rule !== undefined) {
+        const msg = unknownRuleMessage(o.rule);
+        if (msg) throw new Error(msg);
       }
       if (o.id) {
         if (verdict === "helped" || verdict === "wrong") {

@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { suggest } from "../api/lookup.js";
+import { levenshtein, suggest } from "../api/lookup.js";
 import { blockAt } from "./source.js";
 import { buildExports, each, inLoops, legacy, loopBodies, ns, whole } from "./parse.js";
 import { BUFFER_GEOMETRY_ALIAS_RELEASE, BUFFER_GEOMETRY_PREFIXES, REMOVED_CLASSES } from "./renames.js";
@@ -436,4 +436,30 @@ function addonFileExists(root: string, rel: string): boolean {
 /** An addon path written without `.js` whose `.js` file exists (addon-path-extension reports it). */
 function missingExtension(root: string, rel: string): boolean {
   return !/\.\w+$/.test(rel) && addonFileExists(root, rel + ".js");
+}
+
+const KNOWN_RULE_IDS = new Set(RULES.map((r) => r.id));
+
+/** Closest review rule id for a misspelled or partial rule name. */
+export function suggestRule(name: string): string | undefined {
+  const lower = name.toLowerCase();
+  let best: { id: string; d: number } | undefined;
+  for (const r of RULES) {
+    const rLower = r.id.toLowerCase();
+    const d = levenshtein(lower, rLower, 4);
+    if (d <= 3 || (lower.length > 0 && rLower.includes(lower))) {
+      const score = d <= 3 ? d : 4;
+      if (!best || score < best.d || (score === best.d && r.id.length < best.id.length)) {
+        best = { id: r.id, d: score };
+      }
+    }
+  }
+  return best?.id;
+}
+
+/** Error message when `rule` is not a known review rule id, or undefined if it exists. */
+export function unknownRuleMessage(rule: string): string | undefined {
+  if (KNOWN_RULE_IDS.has(rule)) return undefined;
+  const hint = suggestRule(rule);
+  return `unknown rule "${rule}"${hint ? `. Did you mean ${hint}?` : ""} (threesmith rules lists them)`;
 }
