@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.3
+
+- **`three_explain` knows four more three r187 errors:** `render()` given something that is not a camera, an object added as a child of itself, a KeyframeTrack with empty, non-numeric or out-of-order times, and raycasting a Sprite before `Raycaster.camera` is set (48 kinds now). Thanks to @shengwen0928! (#54, #149)
+
 ## 0.7.2
 
 - **`lessons --id` with a typo or without its topic suggests the closest ids** ("Did you mean ...?") in the CLI and in the MCP tool. Thanks to @sumitkhond111-del! (#138, #145)
