@@ -29,7 +29,7 @@ describe("framework rules: each fires and has a quiet twin", () => {
       expect(r.message.length, r.id).toBeGreaterThan(40);
       expect(r.fix.length, r.id).toBeGreaterThan(20);
     }
-    expect(RULES).toHaveLength(125);
+    expect(RULES).toHaveLength(126);
   });
 
   it("accessibility rules never score as errors", () => {

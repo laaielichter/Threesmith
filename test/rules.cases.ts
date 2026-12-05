@@ -264,6 +264,11 @@ export const CASES: RuleCase[] = [
     quiet: { "a.js": `${T}import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';\nimport { FBXLoader } from 'three/addons/loaders/FBXLoader.js';\nconst loader = new GLTFLoader();\nloader.load('a.glb', (gltf) => { scene.add(gltf.scene); });\nnew FBXLoader().load('a.fbx', (fbx) => scene.add(fbx));\n` },
   },
   {
+    id: "color-components-255",
+    fire: { "a.js": `${T}new THREE.Color(255, 128, 0);\n` },
+    quiet: { "a.js": `${T}new THREE.Color(1, 0.5, 0);\n` },
+  },
+  {
     id: "color-assign-number",
     fire: { "a.js": `${T}const material = new THREE.MeshStandardMaterial();\nmaterial.color = 0xff0000;\nlight.color = '#ffffff';\n` },
     quiet: { "a.js": `${T}const material = new THREE.MeshStandardMaterial();\nmaterial.color.set(0xff0000);\nlabel.style.color = '#ffffff';\n` },

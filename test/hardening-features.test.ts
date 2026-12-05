@@ -364,7 +364,7 @@ describe("masking and vendored three for the framework rules and the import cost
   it("all 21 framework rules are marked as matching code", () => {
     expect(EXTRA.size).toBe(21);
     for (const id of EXTRA) expect(RULES.find((r) => r.id === id)?.inCode, id).toBe(true);
-    expect(RULES).toHaveLength(125);
+    expect(RULES).toHaveLength(126);
   });
 
   it("a sentence that names the APIs is text", () => {
