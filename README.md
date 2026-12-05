@@ -171,7 +171,7 @@ project. The browser tools need `playwright-core` and a Chromium (`npx playwrigh
 
 Clients without the plugin still get its workflows: the server offers the prompts `threesmith-doctor` (start with
 the doctor, fix in its order) and `threesmith-<skill>` for each skill (`debug`, `review`, `perf`, `ship`, `model`,
-`upgrade`, `webgpu`, `learn`, `dream`, `tune`, `layout`), and every skill as a resource (`threesmith://skills/<name>`, Markdown).
+`upgrade`, `webgpu`, `assets`, `learn`, `dream`, `tune`, `layout`), and every skill as a resource (`threesmith://skills/<name>`, Markdown).
 
 ### Made for agents: cheap calls, exact answers
 
@@ -182,7 +182,7 @@ the doctor, fix in its order) and `threesmith-<skill>` for each skill (`debug`, 
   that are loaded.
 - **Lean mode.** `--lean` offers two tools instead of 46: `three` runs any tool by name
   (`{"tool": "review", "args": {"only_new": true}}`) and `three_help` gives a tool's parameters when they are needed.
-  Same tools, same results, same read-only refusals; the tool list drops from about 23,700 to about 2,700 tokens
+  Same tools, same results, same read-only refusals; the tool list drops from about 25,100 to about 2,800 tokens
   (estimated at 4 characters per token; `threesmith mcp --stats` prints the numbers for your options).
 - **Fix loops that cost less.** `three_review` with `only_new: true` shows new findings in full, the ones the agent
   already saw as one short line, and how many are fixed. `code` + `file` reviews code before it is saved.
