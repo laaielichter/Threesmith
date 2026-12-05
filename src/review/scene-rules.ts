@@ -770,6 +770,32 @@ export const SCENE_RULES: Rule[] = [
     },
   },
   {
+    id: "readonly-transform-assign",
+    category: "correctness",
+    severity: "error",
+    title: "Read-only transform property replaced",
+    message: "`position`, `rotation`, `quaternion` and `scale` are read-only properties on every THREE.Object3D; assigning a new object throws in a module and is ignored in a classic script, so the transform stays at its default.",
+    fix: "Write into the existing object: mesh.position.set( x, y, z ) or .copy( v ); mesh.rotation.set( x, y, z ); mesh.scale.setScalar( 2 ) or .set( x, y, z ); mesh.quaternion.copy( q ).",
+    check(ctx, report) {
+      const OBJECT3D = "Object3D|Mesh|Group|Scene|Points|Line|LineSegments|LineLoop|Sprite|InstancedMesh|SkinnedMesh|Bone|LOD|PerspectiveCamera|OrthographicCamera|ArrayCamera|CubeCamera|DirectionalLight|SpotLight|PointLight|AmbientLight|HemisphereLight|RectAreaLight|LightProbe";
+      const made = created(ctx, OBJECT3D);
+      const fixes: Record<string, string> = {
+        position: "position.set( x, y, z ); or .position.copy( v );",
+        rotation: "rotation.set( x, y, z );",
+        quaternion: "quaternion.copy( q );",
+        scale: "scale.setScalar( 2 ); or .scale.set( x, y, z );",
+      };
+      for (const f of ctx.three) {
+        const names = new Set<string>();
+        for (const c of made) if (c.f === f && c.name) names.add(c.name);
+        for (const name of names) {
+          const re = new RegExp(String.raw`(?<![\w$.])${esc(name)}\s*\.\s*(position|rotation|quaternion|scale)\s*=(?!=)`, "g");
+          for (const m of f.text.matchAll(re)) report(f, m.index ?? 0, { fix: `${name}.${fixes[m[1] ?? "position"]}` });
+        }
+      }
+    },
+  },
+  {
     id: "rotation-degrees",
     category: "correctness",
     severity: "warn",
