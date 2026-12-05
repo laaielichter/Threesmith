@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.2
+
+- **`lessons --id` with a typo or without its topic suggests the closest ids** ("Did you mean ...?") in the CLI and in the MCP tool. Thanks to @sumitkhond111-del! (#138, #145)
+
 ## 0.7.1
 
 - **`layout`: `left of` and `right of` are judged where the camera draws them.** The claims compared the objects' x in camera space and ignored perspective, so an object near the camera and slightly off-centre could be called left of one far away that the frame shows further left (and the other way round). Through a perspective camera they now compare x divided by the depth of the box centres (the order of NDC x on the screen); an orthographic camera keeps plain x, as before. The value says what was compared (`x/depth 0.5 vs 0.3 across the view (perspective)`) and the fix gives the sideways move at the object's own depth. An object behind the camera is said to be behind it instead of being placed left or right. `in front of` and `behind` still compare depth along the view direction, as the depth buffer does.
