@@ -29,7 +29,10 @@ describe("framework rules: each fires and has a quiet twin", () => {
       expect(r.message.length, r.id).toBeGreaterThan(40);
       expect(r.fix.length, r.id).toBeGreaterThan(20);
     }
-    expect(RULES).toHaveLength(125);
+    // Check the framework contract itself, not the size of the unrelated rule catalog.
+    expect(registered.size).toBe(RULES.length);
+    expect(cased.size).toBe(EXTRA_CASES.length);
+    expect(cased).toEqual(new Set(MINE.map((r) => r.id)));
   });
 
   it("accessibility rules never score as errors", () => {
