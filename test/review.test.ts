@@ -152,6 +152,104 @@ describe("rules: each fires and has a quiet twin", () => {
   });
 });
 
+describe("missing-target-arg: strings and chained calls", () => {
+  const head = "import * as THREE from 'three';\nconst mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());\n";
+  const hits = (body: string) => reviewFiles({ "main.js": head + body }).findings.filter((f) => f.rule === "missing-target-arg");
+
+  it("ignores a call written inside a string in a template interpolation", () => {
+    expect(hits('const label = `at ${"mesh.getWorldPosition()"}`;\nconsole.log(label);\n')).toEqual([]);
+  });
+
+  it("ignores a Box3 constructor example inside a string", () => {
+    expect(hits('const example = "const box = new THREE.Box3()";\nconst box = { getSize() { return 1; } };\nbox.getSize();\nconsole.log(example);\n')).toEqual([]);
+  });
+
+  it("recognises a Box3 whose constructor is on the next line", () => {
+    expect(hits("const box =\n  new THREE.Box3();\nbox.getSize();\n").map((f) => f.line)).toEqual([5]);
+  });
+
+  it("follows a Box3 class field into a method", () => {
+    const cls = "class Bounds {\n  box = new THREE.Box3();\n  size() {\n    return this.box.getSize();\n  }\n}\n";
+    expect(hits(cls).map((f) => f.line)).toEqual([6]);
+  });
+
+  it("does not follow a class field into a nested object's own method", () => {
+    const body = "class Bounds {\n  box = new THREE.Box3();\n  read() {\n    const panel = { box: { getSize: () => 1 }, read() { return this.box.getSize(); } };\n    return panel.read();\n  }\n}\n";
+    expect(hits(body)).toEqual([]);
+  });
+
+  it("treats a for await block as control flow, not a new function", () => {
+    const body = "class Bounds {\n  box = new THREE.Box3();\n  async run(items) {\n    for await (const item of items) {\n      return this.box.getSize();\n    }\n  }\n}\n";
+    expect(hits(body).map((f) => f.line)).toEqual([7]);
+  });
+
+  it("lets a constructor assignment declare the field regardless of order", () => {
+    const body = "class Bounds {\n  read() { return this.box.getSize(); }\n  constructor() { this.box = new THREE.Box3(); }\n}\nnew Bounds().read();\n";
+    expect(hits(body).map((f) => f.line)).toEqual([4]);
+  });
+
+  it("does not let a later method write claim the field for every call", () => {
+    const body = "class Bounds {\n  box = { getSize: () => 1 };\n  read() { return this.box.getSize(); }\n  reset() { this.box = new THREE.Box3(); }\n}\nnew Bounds().read();\n";
+    expect(hits(body)).toEqual([]);
+  });
+
+  it("lets a parameter shadow an outer Box3", () => {
+    const body = "const box = new THREE.Box3();\nfunction read(box = { getSize: () => 1 }) { return box.getSize(); }\nread();\n";
+    expect(hits(body)).toEqual([]);
+  });
+
+  it("does not let a class field shadow an outer lexical variable", () => {
+    const body = "const box = { getSize: () => 1 };\nclass Bounds { box = new THREE.Box3(); read() { return box.getSize(); } }\nnew Bounds().read();\n";
+    expect(hits(body)).toEqual([]);
+  });
+
+  it("does not let a nested function's Box3 change an outer receiver", () => {
+    const body = "const box = { getSize: () => 1 };\nfunction make() { const box = new THREE.Box3(); }\nbox.getSize();\n";
+    expect(hits(body)).toEqual([]);
+  });
+
+  it("applies a nested-block write to the outer binding", () => {
+    const body = "let box = new THREE.Box3();\nif (true) { box = { getSize: () => 1 }; }\nbox.getSize();\n";
+    expect(hits(body)).toEqual([]);
+  });
+
+  it("does not treat a static method's this as an instance", () => {
+    const body = "class Bounds {\n  box = new THREE.Box3();\n  static box = { getSize: () => 1 };\n  static read() { return this.box.getSize(); }\n}\n";
+    expect(hits(body)).toEqual([]);
+  });
+
+  it("keeps a class field used inside an if block in a method", () => {
+    const body = "class Bounds {\n  box = new THREE.Box3();\n  size(flag) {\n    if (flag) {\n      return this.box.getSize();\n    }\n  }\n}\n";
+    expect(hits(body).map((f) => f.line)).toEqual([7]);
+  });
+
+  it("does not let a default parameter unset a Box3 binding", () => {
+    const body = "const box = new THREE.Box3();\nfunction identity(box = null) {\n  return box;\n}\nbox.getSize();\n";
+    expect(hits(body).map((f) => f.line)).toEqual([7]);
+  });
+
+  it("finds a class field declared below the method that reads it", () => {
+    const body = "class Bounds {\n  size() {\n    return this.box.getSize();\n  }\n  box = new THREE.Box3();\n}\nnew Bounds().size();\n";
+    expect(hits(body).map((f) => f.line)).toEqual([5]);
+  });
+
+  it("keeps same-named Box3 bindings in separate scopes apart", () => {
+    const body = "function bounds() {\n  const box = new THREE.Box3();\n  return box;\n}\nconst box = { getSize: () => 1 };\nbox.getSize();\n";
+    expect(hits(body)).toEqual([]);
+  });
+
+  it("does not let an arrow parameter unset a Box3 binding", () => {
+    const body = "const box = new THREE.Box3();\nconst identity = box => box;\nbox.getSize();\n";
+    expect(hits(body).map((f) => f.line)).toEqual([5]);
+  });
+
+  it("reports the chained call on its own line, so disable-line covers it", () => {
+    const chain = "const size = new THREE.Box3()\n  .setFromObject(mesh)\n  .getSize();\n";
+    expect(hits(chain).map((f) => f.line)).toEqual([5]);
+    expect(hits("const size = new THREE.Box3()\n  .setFromObject(mesh)\n  .getSize(); // threesmith-disable-line\n")).toEqual([]);
+  });
+});
+
 describe("shader-uniform-assign right-hand sides", () => {
   const head = "import * as THREE from 'three';\nconst clock = new THREE.Clock();\nconst mouse = { x: 0, y: 0 };\nconst shared = { value: 0 };\nconst m = new THREE.ShaderMaterial({ uniforms: { uTime: { value: 0 }, uMouse: { value: new THREE.Vector2() }, uColor: { value: new THREE.Color(0xff0000) }, uTex: new THREE.Uniform(null), uPlain: { value: 1 } } });\n";
   const hits = (body: string) => reviewFiles({ "main.js": head + body }).findings.filter((f) => f.rule === "shader-uniform-assign");
