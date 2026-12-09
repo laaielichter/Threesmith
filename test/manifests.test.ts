@@ -67,9 +67,9 @@ describe("manifests", () => {
     const files = ["README.md", "docs/cli.md", "docs/index.html", "docs/llms.txt", "package.json", "gemini-extension.json", "plugins/threesmith/.claude-plugin/plugin.json", "plugins/threesmith/README.md", "server.json"];
     let seen = 0;
     for (const file of files) {
-      for (const m of readFileSync(file, "utf8").matchAll(/(?:\b|all )(\d{2,4}) (?:review )?rules\b|\((\d{2,4}) rules\b/g)) {
+      for (const m of readFileSync(file, "utf8").matchAll(/\b(\d{2,4})(?: (?:review )?rules|-rule)\b/g)) {
         seen++;
-        expect(Number(m[1] ?? m[2]), `${file}: ${m[0]}`).toBe(RULES.length);
+        expect(Number(m[1]), `${file}: ${m[0]}`).toBe(RULES.length);
       }
     }
     expect(seen).toBeGreaterThanOrEqual(11);
