@@ -382,4 +382,10 @@ export const CASES: RuleCase[] = [
     fire: { "a.js": `${GPU}import { uniform, vec3 } from 'three/tsl';\nconst tint = vec3(0).toVar();\ntint.assign(vec3(1, 0, 0));\n` },
     quiet: { "a.js": `${GPU}import { Fn, uniform, vec3 } from 'three/tsl';\nconst tint = uniform(vec3(0));\ntint.value.set(1, 0, 0);\nconst paint = (c) => { c.assign(vec3(1)); };\nconst m = new THREE.MeshBasicNodeMaterial();\nm.colorNode = Fn(() => { const c = vec3(0).toVar(); paint(c); return c; })();\n` },
   },
+  // ---- correctness: resizing ----
+  {
+    id: "resize-no-renderer-size",
+    fire: { "a.js": `${GL}renderer.setSize(window.innerWidth, window.innerHeight);\nconst scene = new THREE.Scene();\nconst camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 100);\nfunction onWindowResize() {\n  camera.aspect = window.innerWidth / window.innerHeight;\n  camera.updateProjectionMatrix();\n}\nwindow.addEventListener("resize", onWindowResize);\nrenderer.setAnimationLoop(() => renderer.render(scene, camera));\n` },
+    quiet: { "a.js": `${GL}const scene = new THREE.Scene();\nconst camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);\nfunction onWindowResize() {\n  camera.aspect = window.innerWidth / window.innerHeight;\n  camera.updateProjectionMatrix();\n  renderer.setSize(window.innerWidth, window.innerHeight);\n}\nwindow.addEventListener("resize", onWindowResize);\nrenderer.setAnimationLoop(() => renderer.render(scene, camera));\n` },
+  },
 ];
