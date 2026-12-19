@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { assignedName, buildExports, callArgs, closeOf, esc, legacy, loopBodies, splitTop, usesOf, whole } from "./parse.js";
-import type { SourceFile } from "./source.js";
+import { regexEnd, regexScan, type SourceFile } from "./source.js";
 import type { Ctx, Report, Rule } from "./types.js";
 
 /**
@@ -22,6 +22,564 @@ function created(ctx: Ctx, cls: string): { f: SourceFile; at: number; name?: str
     }
   }
   return out;
+}
+
+/**
+ * `text` with the contents of every string and template literal blanked (newlines kept), so offsets and lines match.
+ * Code inside a template's `${ ... }` is kept, because it runs, and strings inside it are blanked too:
+ * `${"mesh.getWorldPosition()"}` calls nothing.
+ */
+function maskStrings(text: string): string {
+  type Frame = { template: boolean; braces: number };
+  const stack: Frame[] = [{ template: false, braces: 0 }];
+  const regexes = regexScan();
+  const out: string[] = [];
+  const blank = (c: string): string => (c === "\n" ? c : " ");
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i] as string;
+    const top = stack[stack.length - 1] as Frame;
+    if (top.template) {
+      if (c === "\\") {
+        out.push(blank(c));
+        if (i + 1 < text.length) out.push(blank(text[i + 1] as string));
+        i += 2;
+      } else if (c === "`") {
+        out.push(c);
+        stack.pop();
+        i++;
+      } else if (c === "$" && text[i + 1] === "{") {
+        out.push("$", "{");
+        stack.push({ template: false, braces: 0 });
+        i += 2;
+      } else {
+        out.push(blank(c));
+        i++;
+      }
+      continue;
+    }
+    if (c === "/") {
+      if (text[i + 1] === "/") {
+        const start = i;
+        while (i < text.length && text[i] !== "\n") i++;
+        for (let j = start; j < i; j++) out.push(" ");
+        continue;
+      }
+      if (text[i + 1] === "*") {
+        const start = i;
+        const close = text.indexOf("*/", i + 2);
+        const end = close < 0 ? text.length : close + 2;
+        for (let j = start; j < end; j++) out.push(blank(text[j] as string));
+        i = end;
+        continue;
+      }
+      // a regular expression literal is not code either: a quote or a backtick inside one opens no string or
+      // template, and a call spelled inside one is not a call
+      const end = regexEnd(text, i, regexes);
+      if (end > 0) {
+        for (let j = i; j < end; j++) out.push(blank(text[j] as string));
+        i = end;
+        continue;
+      }
+    }
+    if (c === "'" || c === '"') {
+      out.push(c);
+      i++;
+      while (i < text.length) {
+        const d = text[i] as string;
+        if (d === "\\") {
+          out.push(" ");
+          if (i + 1 < text.length) out.push(blank(text[i + 1] as string));
+          i += 2;
+        } else if (d === c) {
+          out.push(c);
+          i++;
+          break;
+        } else if (d === "\n") break;
+        else {
+          out.push(" ");
+          i++;
+        }
+      }
+      continue;
+    }
+    if (c === "`") {
+      out.push(c);
+      stack.push({ template: true, braces: 0 });
+      i++;
+      continue;
+    }
+    if (c === "{") top.braces++;
+    else if (c === "}") {
+      if (top.braces === 0 && stack.length > 1) {
+        out.push("}");
+        stack.pop();
+        i++;
+        continue;
+      }
+      top.braces--;
+    }
+    out.push(c);
+    i++;
+  }
+  return out.join("");
+}
+
+interface Block {
+  start: number;
+  end: number;
+}
+
+/** Every `{ ... }` block in masked code, in one pass over it. */
+function blocksOf(code: string): Block[] {
+  const out: Block[] = [];
+  const stack: number[] = [];
+  for (let i = 0; i < code.length; i++) {
+    const c = code[i] as string;
+    if (c === "{") stack.push(i);
+    else if (c === "}") {
+      const start = stack.pop();
+      if (start !== undefined) out.push({ start, end: i });
+    }
+  }
+  return out;
+}
+
+/** The innermost block that contains `at`: where a `const`/`let` binding lives. */
+function scopeAt(code: string, blocks: Block[], at: number): Block {
+  let best: Block | undefined;
+  for (const b of blocks) {
+    if (at <= b.start || at >= b.end) continue;
+    if (!best || b.end - b.start < best.end - best.start) best = b;
+  }
+  return best ?? { start: 0, end: code.length };
+}
+
+/** The `for (...)` header containing `at`, if any: a `let`/`const` there lives for the loop only. */
+function forHeaderScope(code: string, blocks: Block[], at: number): Block | undefined {
+  for (const m of code.matchAll(/\bfor\s*(?:await\s*)?\(/g)) {
+    const open = (m.index ?? 0) + m[0].length - 1;
+    if (at <= open) break;
+    const close = closeOf(code, open);
+    if (close < 0 || at >= close) continue;
+    let bodyStart = close + 1;
+    while (bodyStart < code.length && /\s/.test(code[bodyStart] as string)) bodyStart++;
+    if (code[bodyStart] === "{") {
+      const body = blocks.find((b) => b.start === bodyStart);
+      if (body) return { start: open, end: body.end };
+    }
+    let depth = 0;
+    for (let i = bodyStart; i < code.length; i++) {
+      const c = code[i] as string;
+      if (c === "(" || c === "[" || c === "{") depth++;
+      else if (c === ")" || c === "]" || c === "}") {
+        if (depth === 0) return { start: open, end: i };
+        depth--;
+      } else if (depth === 0 && c === ";") return { start: open, end: i + 1 };
+    }
+    return { start: open, end: code.length };
+  }
+  return undefined;
+}
+
+/** The class body around `at`, if there is one: a `this.` property outlives the constructor's block. */
+function classScope(code: string, blocks: Block[], at: number): Block | undefined {
+  let best: Block | undefined;
+  for (const b of blocks) {
+    if (at <= b.start || at >= b.end) continue;
+    if (!/\bclass\s+[\w$]+[^{]*$/.test(code.slice(Math.max(0, b.start - 200), b.start))) continue;
+    if (!best || b.end - b.start < best.end - best.start) best = b;
+  }
+  return best;
+}
+
+interface ParamRange {
+  open: number;
+  close: number;
+  scope: Block;
+}
+
+interface ParamIndex {
+  ranges: ParamRange[];
+  ordinary: Map<number, Block>;
+}
+
+/** True when an expression can continue after the line break at `nl` (no automatic semicolon here). */
+function expressionContinuesLine(code: string, nl: number): boolean {
+  let p = nl - 1;
+  while (p >= 0 && /[ \t\r]/.test(code[p] as string)) p--;
+  let n = nl + 1;
+  while (n < code.length && /[ \t\r\n]/.test(code[n] as string)) n++;
+  if (n >= code.length) return false;
+  const prev = p >= 0 ? (code[p] as string) : "";
+  if (/[+\-*/%&|^!~=<>?:,.(\[{]/.test(prev)) return true;
+  const next = code[n] as string;
+  return ".([+*/%&|^<>=?:-".includes(next);
+}
+
+/** The scope of an arrow's body that starts at `bodyStart`: its block or its expression. */
+function arrowBodyScope(code: string, blocks: Block[], bodyStart: number): Block {
+  if (code[bodyStart] === "{") return blocks.find((b) => b.start === bodyStart) ?? { start: bodyStart, end: bodyStart };
+  let depth = 0;
+  let end = code.length;
+  for (let i = bodyStart; i < code.length; i++) {
+    const c = code[i];
+    if (c === "\n" && depth === 0 && !expressionContinuesLine(code, i)) {
+      end = i;
+      break;
+    }
+    if (c === "(" || c === "[" || c === "{") depth++;
+    else if (c === ")" || c === "]" || c === "}") {
+      if (depth === 0) {
+        end = i;
+        break;
+      }
+      depth--;
+    } else if ((c === ";" || c === ",") && depth === 0) {
+      end = i;
+      break;
+    }
+  }
+  return { start: bodyStart, end };
+}
+
+function skipSpace(code: string, j: number): number {
+  while (j < code.length && /\s/.test(code[j] as string)) j++;
+  return j;
+}
+
+/** True when `(` at `open` starts a function/method parameter list, not a call or control statement. */
+function isFunctionSignatureOpen(code: string, open: number): boolean {
+  const before = code.slice(Math.max(0, open - 180), open);
+  if (/\bfunction\s*\*?\s*(?:[\w$]+\s*)?$/.test(before)) return true;
+  const m = /(?:^|[{};,\n])\s*(?:(?:public|private|protected|static|async|get|set|readonly|override|abstract|declare|accessor)\s+)*(?:\*\s*)?#?[\w$]+\s*$/.exec(before);
+  if (m) {
+    const name = /#?([\w$]+)\s*$/.exec(m[0])?.[1] ?? "";
+    if (name && !/^(?:if|for|while|switch|catch|with)$/.test(name)) return true;
+  }
+  return false;
+}
+
+/** Index after a balanced group used in a TypeScript type annotation. */
+function skipTypeGroup(code: string, j: number): number {
+  const c = code[j] as string;
+  if (c === "(" || c === "[" || c === "{") {
+    const close = closeOf(code, j);
+    return close < 0 ? -1 : close + 1;
+  }
+  if (c === "<") {
+    let depth = 0;
+    for (let i = j; i < code.length; i++) {
+      const d = code[i] as string;
+      if (d === "(" || d === "[" || d === "{") {
+        const end = closeOf(code, i);
+        if (end < 0) return -1;
+        i = end;
+      } else if (d === "<") depth++;
+      else if (d === ">" && code[i - 1] !== "=") {
+        depth--;
+        if (depth === 0) return i + 1;
+      }
+    }
+    return -1;
+  }
+  return j;
+}
+
+/** The body after a parameter list, allowing a return-type annotation before `=>` or `{`. */
+function bodyAfterParen(code: string, open: number, close: number): { arrow: boolean; start: number } | undefined {
+  let j = skipSpace(code, close + 1);
+  if (code.startsWith("=>", j)) {
+    j = skipSpace(code, j + 2);
+    return { arrow: true, start: j };
+  }
+  if (code[j] === "{") return isFunctionSignatureOpen(code, open) ? { arrow: false, start: j } : undefined;
+  if (code[j] !== ":") return undefined;
+  j++;
+  while (j < code.length && j < close + 600) {
+    j = skipSpace(code, j);
+    if (j >= code.length) return undefined;
+    if (code.startsWith("=>", j)) {
+      let p = j - 1;
+      while (p >= 0 && /\s/.test(code[p] as string)) p--;
+      if (code[p] === ")") {
+        j += 2;
+        continue;
+      }
+      j = skipSpace(code, j + 2);
+      return { arrow: true, start: j };
+    }
+    const c = code[j] as string;
+    if (c === ";") return undefined;
+    if (c === "}" || c === ")" || c === "]") return undefined;
+    if (c === "{") {
+      const cclose = closeOf(code, j);
+      if (cclose < 0) return undefined;
+      const k = skipSpace(code, cclose + 1);
+      const next = code[k];
+      if (next === "{" || code.startsWith("=>", k) || (next !== undefined && "|&[]?".includes(next))) {
+        j = cclose + 1;
+        continue;
+      }
+      return isFunctionSignatureOpen(code, open) ? { arrow: false, start: j } : undefined;
+    }
+    if (c === "(" || c === "[" || c === "<") {
+      const end = skipTypeGroup(code, j);
+      if (end < 0) return undefined;
+      j = end;
+      continue;
+    }
+    j++;
+  }
+  return undefined;
+}
+
+/** Map each identifier bound by a destructuring parameter pattern to the owning function scope. */
+function registerBindingPattern(code: string, start: number, end: number, scope: Block, ordinary: Map<number, Block>): void {
+  let s = start;
+  let e = end;
+  const trim = (): void => {
+    while (s < e && /\s/.test(code[s] as string)) s++;
+    while (e > s && /\s/.test(code[e - 1] as string)) e--;
+  };
+  trim();
+  if (s >= e) return;
+  if (code.startsWith("...", s)) {
+    registerBindingPattern(code, s + 3, e, scope, ordinary);
+    return;
+  }
+  let depth = 0;
+  for (let i = s; i < e; i++) {
+    const c = code[i] as string;
+    if (c === "(" || c === "[" || c === "{") depth++;
+    else if (c === ")" || c === "]" || c === "}") depth--;
+    else if (c === "=" && depth === 0 && code[i + 1] !== ">") {
+      e = i;
+      break;
+    }
+  }
+  trim();
+  if (s >= e) return;
+  const open = code[s] as string;
+  if (open === "{" || open === "[") {
+    const close = closeOf(code, s);
+    if (close < 0 || close > end) return;
+    let depth2 = 0;
+    let segStart = s + 1;
+    for (let i = s + 1; i <= close; i++) {
+      const c = code[i] as string;
+      if (c === "(" || c === "[" || c === "{") depth2++;
+      else if (c === ")" || c === "]" || c === "}") depth2--;
+      if (i === close || (c === "," && depth2 === 0)) {
+        let a = segStart;
+        let b = i;
+        if (open === "[") registerBindingPattern(code, a, b, scope, ordinary);
+        else {
+          while (a < b && /\s/.test(code[a] as string)) a++;
+          while (b > a && /\s/.test(code[b - 1] as string)) b--;
+          if (a < b) {
+            if (code.startsWith("...", a)) registerBindingPattern(code, a + 3, b, scope, ordinary);
+            else {
+              let d = 0;
+              let colon = -1;
+              for (let k = a; k < b; k++) {
+                const ck = code[k] as string;
+                if (ck === "(" || ck === "[" || ck === "{") d++;
+                else if (ck === ")" || ck === "]" || ck === "}") d--;
+                else if (ck === ":" && d === 0) {
+                  colon = k;
+                  break;
+                }
+              }
+              if (colon >= 0) registerBindingPattern(code, colon + 1, b, scope, ordinary);
+              else registerBindingPattern(code, a, b, scope, ordinary);
+            }
+          }
+        }
+        segStart = i + 1;
+      }
+    }
+    return;
+  }
+  if (/^[\w$]+/.test(code.slice(s, e))) ordinary.set(s, scope);
+}
+
+/** Parameter lists and ordinary parameters of one masked source, built in one pass. */
+function buildParamIndex(code: string, blocks: Block[]): ParamIndex {
+  const ranges: ParamRange[] = [];
+  const ordinary = new Map<number, Block>();
+  for (const m of code.matchAll(/\(/g)) {
+    const open = m.index ?? 0;
+    const before = code.slice(Math.max(0, open - 20), open);
+    if (/\b(?:if|while|for(?:\s+await)?|switch|catch|with)\s*$/.test(before)) continue;
+    const close = closeOf(code, open);
+    if (close < 0) continue;
+    const body = bodyAfterParen(code, open, close);
+    if (!body) continue;
+    const scope = body.arrow ? arrowBodyScope(code, blocks, body.start) : blocks.find((b) => b.start === body.start);
+    if (!scope) continue;
+    ranges.push({ open, close, scope });
+    let depth = 0;
+    let segStart = open + 1;
+    for (let i = open + 1; i <= close; i++) {
+      const c = code[i];
+      if (c === "(" || c === "[" || c === "{") depth++;
+      else if (c === ")" || c === "]" || c === "}") depth--;
+      if (i === close || (c === "," && depth === 0)) {
+        const seg = code.slice(segStart, i);
+        const lead = seg.search(/\S/);
+        if (lead >= 0) {
+          let p = segStart + lead;
+          if (code.startsWith("...", p)) {
+            p += 3;
+            while (p < i && /\s/.test(code[p] as string)) p++;
+          }
+          if (code[p] === "{" || code[p] === "[") {
+            const patClose = closeOf(code, p);
+            if (patClose >= 0 && patClose < i) registerBindingPattern(code, p, patClose + 1, scope, ordinary);
+            else registerBindingPattern(code, p, i, scope, ordinary);
+          } else {
+            const pm = /^\s*(?:\.\.\.)?([\w$]+)/.exec(seg);
+            if (pm) {
+              const at = segStart + pm[0].length - pm[1]!.length;
+              if (!/^\s*=/.test(seg.slice(pm[0].length))) ordinary.set(at, scope);
+            }
+          }
+        }
+        segStart = i + 1;
+      }
+    }
+  }
+  for (const m of code.matchAll(/(?<![\w$.])([A-Za-z_$][\w$]*)\s*=>/g)) {
+    const identAt = m.index ?? 0;
+    let j = identAt + m[0].length;
+    while (j < code.length && /\s/.test(code[j] as string)) j++;
+    ordinary.set(identAt, arrowBodyScope(code, blocks, j));
+  }
+  return { ranges, ordinary };
+}
+
+/** The function-body scope of a parameter list that contains `at`, if one does. */
+function parameterScopeAt(index: ParamIndex, at: number): Block | undefined {
+  const direct = index.ordinary.get(at);
+  if (direct) return direct;
+  let best: ParamRange | undefined;
+  for (const r of index.ranges) {
+    if (at <= r.open || at >= r.close) continue;
+    if (!best || r.close - r.open < best.close - best.open) best = r;
+  }
+  return best?.scope;
+}
+
+/** True when the block at `start` is a function body, including an arrow body (which scopes `var`). */
+function isFunctionScopeBlock(code: string, start: number): boolean {
+  if (/=>\s*$/.test(code.slice(Math.max(0, start - 12), start))) return true;
+  return isFunctionBody(code, start);
+}
+
+/** The nearest function body around `at`, or the file: where a `var` binding lives. */
+function varScope(code: string, blocks: Block[], at: number): Block {
+  const containing = blocks
+    .filter((b) => at > b.start && at < b.end && isFunctionScopeBlock(code, b.start))
+    .sort((a, b) => a.end - a.start - (b.end - b.start));
+  return containing[0] ?? { start: 0, end: code.length };
+}
+
+/** The `(` matching the `)` that ends just before `start` (allowing a return type annotation), or -1. */
+function parenBefore(code: string, start: number): number {
+  let i = start - 1;
+  while (i >= 0 && /\s/.test(code.charAt(i))) i--;
+  if (code.charAt(i) !== ")") {
+    let k = i;
+    while (k >= 0 && code.charAt(k) !== ")" && k > i - 200) {
+      const c = code.charAt(k);
+      if (!/[A-Za-z0-9_$.\s:<>\[\]|&?,'"(){}]/.test(c)) return -1;
+      k--;
+    }
+    if (k < 0 || code.charAt(k) !== ")" || !/^\s*:/.test(code.slice(k + 1, i + 1))) return -1;
+    i = k;
+  }
+  let depth = 0;
+  for (; i >= 0; i--) {
+    if (code.charAt(i) === ")") depth++;
+    else if (code.charAt(i) === "(") {
+      depth--;
+      if (depth === 0) return isFunctionSignatureOpen(code, i) ? i : -1;
+    }
+  }
+  return -1;
+}
+
+function isFunctionBody(code: string, start: number): boolean {
+  const open = parenBefore(code, start);
+  if (open < 0) return false;
+  // `if (...) {`, `for await (...) {` and friends open a block, which does not rebind `this`
+  return !/\b(?:if|for\s+await|for|while|switch|catch|with)\s*$/.test(code.slice(Math.max(0, open - 20), open));
+}
+
+/** True when the block at `start` is a constructor body: assignments there run at initialization. */
+function isConstructorBody(code: string, start: number): boolean {
+  const open = parenBefore(code, start);
+  return open >= 0 && /\bconstructor\s*$/.test(code.slice(Math.max(0, open - 20), open));
+}
+
+/** True when the method body at `start` is `static`: its `this` is the constructor, not the instance. */
+function isStaticMethodBody(code: string, start: number): boolean {
+  const open = parenBefore(code, start);
+  if (open < 0) return false;
+  return /\bstatic\s+(?:[\w$]+\s+)*[\w$]+\s*$/.test(code.slice(Math.max(0, open - 80), open));
+}
+
+/** True when `at` is inside a static field initializer or `static { ... }` block of a class. */
+function inStaticInitialization(code: string, blocks: Block[], at: number): boolean {
+  for (const b of blocks) {
+    if (at > b.start && at < b.end && /\bstatic\s*$/.test(code.slice(Math.max(0, b.start - 20), b.start))) return true;
+  }
+  const cls = classScope(code, blocks, at);
+  if (!cls) return false;
+  let depth = 0;
+  let memberStart = cls.start + 1;
+  for (let i = cls.start + 1; i < at; i++) {
+    const c = code[i];
+    if (c === "(" || c === "[" || c === "{") depth++;
+    else if (c === ")" || c === "]" || c === "}") {
+      depth--;
+      if (c === "}" && depth === 0) memberStart = i + 1;
+    } else if (c === ";" && depth === 0) memberStart = i + 1;
+  }
+  return /^\s*(?:(?:public|private|protected|readonly|declare|override|abstract|accessor)\s+)*static\b/.test(code.slice(memberStart, at));
+}
+
+/** True when a `this.` at `at` still refers to the instance: not inside an object's own method. */
+function thisIsInstance(code: string, blocks: Block[], at: number): boolean {
+  const enclosing = blocks.filter((b) => at > b.start && at < b.end).sort((a, b) => a.end - a.start - (b.end - b.start));
+  for (const b of enclosing) {
+    // a `{` after `)` opens a function or method body, which rebinds `this`; `=>` and control blocks do not
+    if (!isFunctionBody(code, b.start)) continue;
+    if (isStaticMethodBody(code, b.start)) return false;
+    const parent = blocks.filter((p) => p.start < b.start && p.end > b.end).sort((a, b) => a.end - a.start - (b.end - b.start))[0];
+    return Boolean(parent && /\bclass\s+[\w$]+[^{]*$/.test(code.slice(Math.max(0, parent.start - 200), parent.start)));
+  }
+  if (inStaticInitialization(code, blocks, at)) return false;
+  return true;
+}
+
+/** A variable (or `this.` property) assigned from `new Box3(...)`, and whether that assignment is a Box3. */
+interface BoxBinding {
+  name: string;
+  /** Offset of the declaration or assignment. */
+  at: number;
+  /** Enclosing block, so a same-named variable in another scope is a different binding. */
+  start: number;
+  end: number;
+  box: boolean;
+  self: boolean;
+  /** A `this.` binding that outlives source order: a field initializer or a constructor write. */
+  field: boolean;
+  /** Initialization phase for a `this.` field: fields run before the constructor body. */
+  init?: "field" | "constructor";
+  /** Enclosing function body, so a deferred write does not override an outer-scope call. */
+  fn?: Block;
 }
 
 /** WebGPURenderer re-uploads DynamicDrawUsage buffers every frame without needsUpdate (renderers/common/Attributes.js). */
@@ -777,6 +1335,155 @@ export const SCENE_RULES: Rule[] = [
         for (const m of f.text.matchAll(/\.render\s*\(\s*((?:this\.)?\w*[cC]amera\w*)\s*,\s*((?:this\.)?\w*[sS]cene\w*)\s*\)/g)) {
           if (/[sS]cene/.test(m[1] ?? "")) continue;
           report(f, m.index ?? 0, { fix: `renderer.render( ${m[2]}, ${m[1]} );` });
+        }
+      }
+    },
+  },
+  {
+    id: "missing-target-arg",
+    category: "correctness",
+    severity: "error",
+    title: "getWorldPosition() and friends called without a target",
+    message: "This method writes into the vector you pass and returns it; called without one it throws a TypeError.",
+    fix: "Create the vector once and pass it: const _p = new THREE.Vector3(); mesh.getWorldPosition( _p ); (not every frame, see alloc-in-loop).",
+    check(ctx, report) {
+      const noArgs = String.raw`\s*\(\s*\)`;
+      const fixFor = (method: string, recv: string, cls: string, v: string): string =>
+        `Create the ${cls} once and pass it: const ${v} = new THREE.${cls}(); ${recv}.${method}( ${v} ); (not every frame, see alloc-in-loop).`;
+      for (const f of ctx.three) {
+        // same offsets as f.text: string contents blanked so a call written inside a string is not reported,
+        // and code inside a template's ${ ... } kept, because that code runs
+        const code = maskStrings(f.text);
+        // a Box3 variable counts only in the file that creates it, and only when the constructor is real code
+        const boxNames = new Set<string>();
+        for (const m of code.matchAll(newRe("Box3"))) {
+          const name = assignedName(code, m.index ?? 0);
+          if (name) boxNames.add(name);
+        }
+        // each name is only a Box3 where its own binding says so: a Box3 in one function must not make an
+        // unrelated same-named variable in another scope a Box3
+        const blocks = blocksOf(code);
+        const params = buildParamIndex(code, blocks);
+        const functionScopeAt = (at: number): Block | undefined =>
+          blocks.filter((b) => at > b.start && at < b.end && isFunctionScopeBlock(code, b.start)).sort((a, b) => a.end - a.start - (b.end - b.start))[0];
+        const bindingsByName = new Map<string, BoxBinding[]>();
+        const addBinding = (name: string, at: number, self: boolean, rhsAt: number, declaration = false, isVar = false): void => {
+          const key = (self ? "this." : "") + name;
+          const list = bindingsByName.get(key) ?? [];
+          if (list.some((b) => b.at === at)) return;
+          // only the assignment's own value decides: in semicolon-free source a later `new Box3()` in the next
+          // statement must not turn this binding into one
+          const rhs = code.slice(rhsAt, rhsAt + 200).trimStart();
+          const isBox = /^\(*\s*new\s+(?:[\w$]+\.)?Box3\s*\(/.test(rhs);
+          // a `box = null` default belongs to its function: it shadows an outer Box3 there, but must not
+          // overwrite the outer binding
+          const paramScope = self ? undefined : parameterScopeAt(params, at);
+          const cls = classScope(code, blocks, at);
+          const inner = scopeAt(code, blocks, at);
+          const loopScope = declaration && !isVar ? forHeaderScope(code, blocks, at) : undefined;
+          const inClassBody = cls !== undefined && inner.start === cls.start && inner.end === cls.end;
+          let scope: { start: number; end: number };
+          let field = false;
+          let init: "field" | "constructor" | undefined;
+          if (paramScope) {
+            scope = paramScope;
+          } else if (self) {
+            // a nested object's own method rebinds `this`; its write does not update the enclosing class field
+            if (!thisIsInstance(code, blocks, at)) return;
+            scope = cls ?? { start: 0, end: code.length };
+            // only a field initializer or constructor write outlives source order; a method write is deferred
+            const ctor = isConstructorBody(code, inner.start);
+            field = inClassBody || ctor;
+            init = ctor ? "constructor" : inClassBody ? "field" : undefined;
+          } else if (inClassBody) {
+            // a class-body field is reached as `this.box`, never as a lexical name
+            const isStatic = /\bstatic\s+(?:[\w$]+\s+)*$/.test(code.slice(Math.max(0, at - 60), at));
+            if (!isStatic) {
+              const own = bindingsByName.get(`this.${name}`) ?? [];
+              if (!own.some((b) => b.at === at)) own.push({ name, at, start: cls.start, end: cls.end, box: isBox, self: true, field: true, init: "field" });
+              bindingsByName.set(`this.${name}`, own);
+            }
+            return;
+          } else if (declaration) {
+            scope = isVar ? varScope(code, blocks, at) : (loopScope ?? inner);
+          } else {
+            // an assignment updates the declaration it targets, even from a nested block; otherwise a
+            // write inside `if (true) { box = ... }` would leave the outer binding in force afterwards
+            const target = (bindingsByName.get(name) ?? [])
+              .filter((b) => !b.field && at > b.start && at < b.end)
+              .sort((a, b) => a.end - a.start - (b.end - b.start) || b.at - a.at)[0];
+            scope = target ?? inner;
+          }
+          const fn = field ? undefined : functionScopeAt(at);
+          list.push({ name, at, start: scope.start, end: scope.end, box: isBox, self, field, ...(init ? { init } : {}), ...(fn ? { fn } : {}) });
+          bindingsByName.set(key, list);
+        };
+        for (const n of boxNames) {
+          for (const m of code.matchAll(new RegExp(String.raw`(?<![\w$.])${esc(n)}(?![\w$])`, "g"))) {
+            const at = m.index ?? 0;
+            if (params.ordinary.has(at)) addBinding(n, at, false, at + n.length, true);
+          }
+          for (const m of code.matchAll(new RegExp(String.raw`(?<![\w$.])(const|let|var)\s+${esc(n)}\b[^=;\n]*=`, "g"))) addBinding(n, m.index ?? 0, false, (m.index ?? 0) + m[0].length, true, m[1] === "var");
+          for (const m of code.matchAll(new RegExp(String.raw`(?<![\w$.])${esc(n)}\s*=(?![=>])`, "g"))) addBinding(n, m.index ?? 0, false, (m.index ?? 0) + m[0].length);
+          for (const m of code.matchAll(new RegExp(String.raw`\bthis\.${esc(n)}\s*=(?![=>])`, "g"))) addBinding(n, m.index ?? 0, true, (m.index ?? 0) + m[0].length);
+        }
+        const resolveBox = (name: string, at: number, self: boolean): BoxBinding | undefined => {
+          let best: BoxBinding | undefined;
+          for (const b of bindingsByName.get((self ? "this." : "") + name) ?? []) {
+            if (at < b.start || at > b.end) continue;
+            // a write inside a function or method body only applies where that function runs; it must not
+            // override an enclosing-scope call merely because its source offset is earlier
+            if (!b.field && b.fn && (at < b.fn.start || at > b.fn.end)) continue;
+            // an instance field or constructor write is initialized before any method runs; ordinary writes stay ordered
+            if (!b.field && b.at > at) continue;
+            const narrower = best !== undefined && b.end - b.start < best.end - best.start;
+            const sameSpan = best !== undefined && b.end - b.start === best.end - best.start;
+            const rank = (x: BoxBinding): number => (x.init === "constructor" ? 2 : x.init === "field" ? 1 : 3);
+            // fields initialize before the constructor body, and a method-local write runs after both regardless of textual order
+            const earlierPhase = sameSpan && best !== undefined && rank(b) !== rank(best) && rank(b) > rank(best);
+            const later = sameSpan && best !== undefined && rank(b) === rank(best) && b.at > best.at;
+            if (best === undefined || narrower || earlierPhase || later) best = b;
+          }
+          return best;
+        };
+        // Object3D methods: these names are specific to three
+        for (const m of code.matchAll(new RegExp(String.raw`\.\s*(getWorldPosition|getWorldQuaternion|getWorldScale|getWorldDirection)${noArgs}`, "g"))) {
+          const method = m[1] as string;
+          const recv = /([\w$]+)\s*$/.exec(code.slice(Math.max(0, (m.index ?? 0) - 60), m.index ?? 0))?.[1] ?? "mesh";
+          const quat = method === "getWorldQuaternion";
+          report(f, m.index ?? 0, { fix: fixFor(method, recv, quat ? "Quaternion" : "Vector3", quat ? "_q" : "_v") });
+        }
+        // Box3 getSize / getCenter are common names, so only on a receiver known to be a Box3
+        const box = (method: string, recv: string, at: number): void => report(f, at, { fix: fixFor(method, recv, "Vector3", method === "getSize" ? "_size" : "_center") });
+        for (const n of boxNames) {
+          const re = new RegExp(String.raw`(?<![\w$.])(this\.)?${esc(n)}\s*\.\s*(getSize|getCenter)${noArgs}`, "g");
+          for (const m of code.matchAll(re)) {
+            // at the method, not the receiver: the line, and the inline disable comments, belong to the call
+            const at = (m.index ?? 0) + m[0].lastIndexOf(m[2] as string);
+            const self = Boolean(m[1]);
+            // a nested object's own method rebinds `this`, so a class field only applies where `this` is the instance
+            if (self && !thisIsInstance(code, blocks, m.index ?? 0)) continue;
+            if (resolveBox(n, m.index ?? 0, self)?.box) box(m[2] as string, n, at);
+          }
+        }
+        // new Box3( ... ).setFromObject( x ).getSize()
+        for (const m of code.matchAll(newRe("Box3"))) {
+          let at = closeOf(code, (m.index ?? 0) + m[0].length - 1);
+          while (at >= 0) {
+            const next = /^\s*\.\s*([\w$]+)\s*\(/.exec(code.slice(at + 1));
+            if (!next) break;
+            const open = at + 1 + next[0].length - 1;
+            const close = closeOf(code, open);
+            if (close < 0) break;
+            const method = next[1] as string;
+            if ((method === "getSize" || method === "getCenter") && !code.slice(open + 1, close).trim()) {
+              // at the method name, not the `)` of the call before it: the line, and the inline disable comments
+              // that run.ts checks against it, belong to the call that has no argument
+              box(method, "box", at + 1 + next[0].indexOf(method));
+              break;
+            }
+            at = close;
+          }
         }
       }
     },
