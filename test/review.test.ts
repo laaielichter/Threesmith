@@ -131,6 +131,18 @@ describe("review", () => {
     expect(ids(reviewFiles({ "a.js": `${T}${quiet}\n` }))).not.toContain("rotation-degrees");
   });
 
+  it("resize-no-renderer-size stays quiet for a helper setSize, a composer, R3F and a camera-only helper", () => {
+    const T = "import * as THREE from 'three';\nconst renderer = new THREE.WebGLRenderer();\n";
+    const cam = "const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);\n";
+    const cases: [string, string][] = [
+      ["helper", `${T}${cam}function resize() { renderer.setSize(window.innerWidth, window.innerHeight); }\nwindow.addEventListener("resize", () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); resize(); });\n`],
+      ["composer", `${T}${cam}let composer;\nwindow.onresize = () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); composer.setSize(innerWidth, innerHeight); };\n`],
+      ["r3f", "import { Canvas } from '@react-three/fiber';\nimport * as THREE from 'three';\nconst camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);\nwindow.addEventListener(\"resize\", () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });\n"],
+      ["camera-only", "import * as THREE from 'three';\nexport function watch(camera: THREE.PerspectiveCamera) {\n  window.addEventListener(\"resize\", () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });\n}\n"],
+    ];
+    for (const [name, src] of cases) expect(ids(reviewFiles({ "a.js": src })), name).not.toContain("resize-no-renderer-size");
+  });
+
   it("formats text and markdown", () => {
     const r = reviewFiles({ "main.js": legacy });
     expect(formatText(r)).toContain("/100");

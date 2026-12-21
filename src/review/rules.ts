@@ -229,6 +229,30 @@ export const RULES: Rule[] = [
     },
   },
   {
+    id: "resize-no-renderer-size",
+    category: "correctness",
+    severity: "warn",
+    title: "Resize handler updates the camera but never resizes the renderer",
+    message: "The resize handler sets `camera.aspect` but never calls `renderer.setSize()`, so the canvas keeps the size it was created with and the scene is drawn at the wrong shape after the window changes.",
+    fix: "In the resize handler, after updating the camera call renderer.setSize(window.innerWidth, window.innerHeight).",
+    check(ctx, report) {
+      const hasRenderer = /new\s+(?:\w+\.)?(?:WebGL|WebGPU)Renderer\s*\(/;
+      for (const f of ctx.three) {
+        if (f.r3f) continue; // R3F resizes the renderer itself
+        if (!hasRenderer.test(f.text)) continue; // no renderer of its own (a helper that only gets a camera)
+        for (const b of resizeHandlerBodies(f.text)) {
+          const seg = f.text.slice(b.start, b.end + 1);
+          const m = /\.aspect\s*=(?!=)/.exec(seg);
+          if (!m) continue; // the handler does not touch aspect
+          if (/\.setSize\s*\(/.test(seg)) continue; // it resizes the renderer (or a composer) itself
+          if (callsFileResizer(f.text, seg)) continue; // a helper defined in the file resizes the renderer
+          report(f, b.start + (m.index ?? 0));
+          break; // one finding per file is enough
+        }
+      }
+    },
+  },
+  {
     id: "webgpu-no-init",
     category: "correctness",
     severity: "warn",
@@ -428,6 +452,64 @@ export const RULES: Rule[] = [
   // the framework rules match names in code: a match inside a quoted sentence is text (see inProse)
   ...[...R3F_RULES, ...PHYSICS_RULES, ...POSTPROCESSING_RULES, ...SSR_RULES, ...INTERACTION_RULES, ...PATCH_RULES].map((r) => ({ inCode: true, ...r })),
 ];
+
+/** Bodies of the resize handlers registered with addEventListener('resize', …) or window.onresize = …. */
+function resizeHandlerBodies(text: string): { start: number; end: number }[] {
+  const out: { start: number; end: number }[] = [];
+  const inline = (after: number, rest: string): boolean => {
+    const m = /^\s*(?:async\s+)?(?:function\b[^{]*|\([^)]*\)\s*=>|[\w$]+\s*=>)/.exec(rest);
+    if (!m) return false;
+    const b = blockAt(text, after + m[0].length);
+    if (b) out.push(b);
+    return true;
+  };
+  const named = (rest: string, term: RegExp): void => {
+    const m = term.exec(rest);
+    const name = m?.[1] ?? "";
+    if (name) for (const b of namedFunctionBodies(text, name)) out.push(b);
+  };
+  const listener = /addEventListener\s*\(\s*(['"])resize\1\s*,/g;
+  let m: RegExpExecArray | null;
+  while ((m = listener.exec(text))) {
+    const after = m.index + m[0].length;
+    const rest = text.slice(after, after + 800);
+    if (!inline(after, rest)) named(rest, /^\s*([\w$]+)\s*[,)]/);
+  }
+  const onresize = /(?:window\.)?onresize\s*=\s*/g;
+  while ((m = onresize.exec(text))) {
+    const after = m.index + m[0].length;
+    const rest = text.slice(after, after + 800);
+    if (!inline(after, rest)) named(rest, /^([\w$]+)\s*[;,\n]/);
+  }
+  return out;
+}
+
+/** Bodies of `function NAME(...) {…}`, `const NAME = (...) => {…}` and `const NAME = function …`. */
+function namedFunctionBodies(text: string, name: string): { start: number; end: number }[] {
+  const out: { start: number; end: number }[] = [];
+  const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  for (const m of text.matchAll(new RegExp(String.raw`function\s+${esc}\s*\([^)]*\)\s*`, "g"))) {
+    const b = blockAt(text, (m.index ?? 0) + m[0].length);
+    if (b) out.push(b);
+  }
+  for (const m of text.matchAll(new RegExp(String.raw`(?:const|let|var)\s+${esc}\s*=\s*(?:async\s+)?(?:\([^)]*\)\s*=>|[\w$]+\s*=>|function\b[^{]*)`, "g"))) {
+    const b = blockAt(text, (m.index ?? 0) + m[0].length);
+    if (b) out.push(b);
+  }
+  return out;
+}
+
+/** True when the handler body calls a function defined in the file whose body calls .setSize(). */
+function callsFileResizer(text: string, handlerBody: string): boolean {
+  for (const m of handlerBody.matchAll(/([\w$]+)\s*\(/g)) {
+    const name = m[1] ?? "";
+    if (!name) continue;
+    for (const b of namedFunctionBodies(text, name)) {
+      if (/\.setSize\s*\(/.test(text.slice(b.start, b.end + 1))) return true;
+    }
+  }
+  return false;
+}
 
 function addonFileExists(root: string, rel: string): boolean {
   return existsSync(join(root, "examples", "jsm", rel));
