@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { colorComponents } from "./color-components.js";
 import { assignedName, buildExports, callArgs, closeOf, esc, legacy, loopBodies, splitTop, usesOf, whole } from "./parse.js";
 import type { SourceFile } from "./source.js";
 import type { Ctx, Report, Rule } from "./types.js";
@@ -781,6 +782,7 @@ export const SCENE_RULES: Rule[] = [
       }
     },
   },
+  colorComponents,
   {
     id: "color-assign-number",
     category: "correctness",

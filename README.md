@@ -281,7 +281,7 @@ an older one; a rule whose replacement does not exist yet in your release stays 
 
 - **api** (28): removed or renamed APIs and their releases, symbols that do not exist in the installed version, TSL
   names imported from the wrong entry, `three/src` imports, deprecations read from three's own source.
-- **correctness** (68): code that renders nothing or the wrong thing — no lights, shadows off, renderer never attached,
+- **correctness** (69): code that renders nothing or the wrong thing — no lights, shadows off, renderer never attached,
   `render(camera, scene)`, `scene.add(gltf)`, a mixer never updated, `getElapsedTime()` and `getDelta()` on one clock,
   instance and attribute updates without `needsUpdate`, raycasting with window instead of canvas coordinates, controls
   bound to `document`, decoders created but never attached or assigned instead of called, a KTX2 transcoder from a CDN of another three release; shaders: `#include` chunks that do not exist in the
@@ -299,7 +299,7 @@ an older one; a rule whose replacement does not exist yet in your release stays 
   against loaded models on every pointer move without a BVH.
 - **lifecycle** (5): no resize handling, removed objects never disposed, `dispose()` without `super.dispose()`, a
   page that renders on demand and never draws again after a lost WebGL context, a Rapier world never freed.
-- **color** (9): colour textures without `colorSpace`, colour management off, EffectComposer without OutputPass or with
+- **color** (10): colour textures without `colorSpace`, colour management off, EffectComposer without OutputPass or with
   double gamma, `renderer.toneMapping` set next to the pmndrs composer, `envMapIntensity` that has no effect.
 
 An upgrade changes the look on purpose, too. `three_migrate` lists those changes for the releases you cross, measured
