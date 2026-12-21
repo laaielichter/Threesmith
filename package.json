@@ -66,7 +66,7 @@
     "url": "https://github.com/laaielichter/Threesmith/issues"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "commander": "^15.1.0",
     "zod": "^4.6.7"
   },
@@ -106,14 +106,14 @@
     "@gltf-transform/core": "^4.5.1",
     "@gltf-transform/extensions": "^4.5.1",
     "@gltf-transform/functions": "^4.5.1",
-    "@types/node": "^22.20.7",
+    "@types/node": "^22.20.8",
     "draco3dgltf": "^1.5.9",
     "gltf-validator": "^2.0.0-dev.3.10",
     "meshoptimizer": "^1.3.0",
-    "playwright-core": "^1.65.1",
-    "rolldown": "1.3.4",
+    "playwright-core": "^1.66.1",
+    "rolldown": "1.5.1",
     "three": "0.187.0",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   }
 }
