@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.4
+
+- **Review flags replacing read-only Object3D transforms** (`readonly-transform-assign`): suggests mutating the existing position, rotation, quaternion or scale instead of assigning a replacement. Thanks to @17302513901yh-lang (#35, #147).
+- **Review flags an aimed light target missing from the scene** (`light-target-not-in-scene`): checks DirectionalLight and SpotLight target position changes and suggests adding the target to the scene graph. Thanks to @17302513901yh-lang (#29, #156).
+
 ## 0.7.3
 
 - **`three_explain` knows four more three r187 errors:** `render()` given something that is not a camera, an object added as a child of itself, a KeyframeTrack with empty, non-numeric or out-of-order times, and raycasting a Sprite before `Raycaster.camera` is set (48 kinds now). Thanks to @shengwen0928! (#54, #149)
