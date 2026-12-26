@@ -43,6 +43,236 @@ export interface RegexScan {
 export const regexScan = (): RegexScan => ({ from: -1, to: -1 });
 
 /**
+ * What one lexical pass learned about a text: matching delimiters (outside strings, templates, comments and regex
+ * literals), which `)` ends a control condition, and which `}` ends a statement block. Built once per text and cached,
+ * so a walk over thousands of `)` does not rescan the prefix every time and punctuation in a string is never syntax.
+ */
+interface DelimiterIndex {
+  match: Int32Array;
+  control: Uint8Array;
+  block: Uint8Array;
+}
+
+const delimiterCache: { text: string; index: DelimiterIndex }[] = [];
+
+/** True when the `class` keyword at `classAt` starts a class declaration rather than a class expression. */
+function classOpensBlock(src: string, classAt: number): boolean {
+  let at = classAt - 1;
+  for (;;) {
+    while (at >= 0 && /\s/.test(src[at] as string)) at--;
+    if (at < 0) return true;
+    const ch = src[at] as string;
+    if (/[A-Za-z_$]/.test(ch)) {
+      const w = /([A-Za-z_$][\w$]*)$/.exec(src.slice(Math.max(0, at - 20), at + 1))?.[1] ?? "";
+      if (w === "export" || w === "default" || w === "declare" || w === "abstract") {
+        at -= w.length;
+        continue;
+      }
+      // `new class {}`, `return class {}`, `yield class {}`: a class expression, so its body is an expression
+      return !/^(?:new|return|yield|await|throw|case|of|in|void|typeof|delete|instanceof)$/.test(w);
+    }
+    return ch === ";" || ch === "{" || ch === "}";
+  }
+}
+
+/** True when the `{` at `open` starts a statement block (not an object literal or expression body). */
+function braceOpensBlock(src: string, open: number, match: Int32Array): boolean {
+  let k = open - 1;
+  while (k >= 0 && /\s/.test(src[k] as string)) k--;
+  if (k < 0) return true;
+  const prev = src[k] as string;
+  if (prev === ";" || prev === "{" || prev === "}") return true;
+  if (prev === ")") {
+    const paren = match[k] as number;
+    if (paren < 0) return false;
+    const before = src.slice(Math.max(0, paren - 30), paren);
+    if (/(?:^|[^\w$.?#])(?:if|while|for(?:\s+await)?|with|switch|catch)\s*$/.test(before)) return true;
+    // a function or method signature: `function f() {`, `m() {`, `constructor() {`
+    const p = paren - 1;
+    if (p < 0 || !/[A-Za-z_$)\]]/.test(src[p] as string)) return false;
+    if (/\b(?:return|typeof|void|await|yield|delete|in|of|new)\s*$/.test(before)) return false;
+    // `const n = function f() {} / 2`: a function expression body is an expression, so `/` divides it
+    const head = src.slice(Math.max(0, paren - 100), paren);
+    // skip comments and whitespace between the function keyword, optional `*` and optional name
+    const gap = String.raw`(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*)*`;
+    const fm = new RegExp(String.raw`(?<![\w$])function${gap}(?:\*${gap})?(?:[A-Za-z_$][\w$]*${gap})?$`).exec(head);
+    if (fm) {
+      let at = paren - fm[0].length - 1;
+      let expr = false;
+      for (;;) {
+        while (at >= 0 && /\s/.test(src[at] as string)) at--;
+        if (at < 0) break;
+        if (src.slice(Math.max(0, at - 5), at + 1) === "async") {
+          at -= 6;
+          continue;
+        }
+        const beforeFn = src[at] as string;
+        expr = "=([,:?&|!+-*/%^~<>".includes(beforeFn);
+        if (/[A-Za-z_$]/.test(beforeFn)) {
+          const w = /([A-Za-z_$][\w$]*)$/.exec(src.slice(Math.max(0, at - 20), at + 1))?.[1];
+          expr = Boolean(w && /^(?:return|yield|await|throw|case|default|typeof|void|new|in|of)$/.test(w));
+        }
+        break;
+      }
+      return !expr;
+    }
+    return true;
+  }
+  if (prev === ">") return false; // `=> {` arrow body
+  const word = /([A-Za-z_$][\w$]*)$/.exec(src.slice(Math.max(0, k - 20), k + 1))?.[1];
+  if (word === "class") return classOpensBlock(src, k - word.length + 1);
+  if (word && /^(?:else|try|finally|do|interface|enum|namespace)$/.test(word)) return true;
+  const before = src.slice(Math.max(0, k - 120), k + 1);
+  const cm = /\bclass\b[^{};]*$/.exec(before);
+  if (cm) return classOpensBlock(src, Math.max(0, k - 120) + cm.index);
+  return /\bstatic\s*$/.test(before);
+}
+
+/** End (exclusive) of the regex literal that starts at `i`, or `i + 1` when it ends before any closer. */
+function skipRegex(src: string, i: number): number {
+  let inClass = false;
+  let j = i + 1;
+  for (; j < src.length; j++) {
+    const c = src[j];
+    if (c === "\n") return j;
+    if (c === "\\") j++;
+    else if (c === "[") inClass = true;
+    else if (c === "]") inClass = false;
+    else if (c === "/" && !inClass) {
+      j++;
+      while (j < src.length && /[a-z]/.test(src[j] as string)) j++;
+      return j;
+    }
+  }
+  return j;
+}
+
+function delimiterIndex(src: string): DelimiterIndex {
+  for (const c of delimiterCache) if (c.text === src) return c.index;
+  const n = src.length;
+  const match = new Int32Array(n).fill(-1);
+  const control = new Uint8Array(n);
+  const block = new Uint8Array(n);
+  interface Delim {
+    open: number;
+    ch: string;
+    control: boolean;
+    block: boolean;
+    dead: boolean;
+  }
+  // per delimiter kind, openers in source order: an unmatched closer costs nothing, each opener is popped once
+  const openers: Record<string, Delim[]> = { "(": [], "{": [], "[": [] };
+  const stack: Delim[] = [];
+  const push = (d: Delim): void => {
+    stack.push(d);
+    openers[d.ch]?.push(d);
+  };
+  let i = 0;
+  while (i < n) {
+    const c = src[i] as string;
+    const top = stack[stack.length - 1];
+    if (top?.ch === "`") {
+      // template literal text: only escapes, the closing backtick and `${` matter
+      if (c === "\\") i += 2;
+      else if (c === "`") {
+        stack.pop();
+        i++;
+      } else if (c === "$" && src[i + 1] === "{") {
+        push({ open: i + 1, ch: "{", control: false, block: false, dead: false });
+        i += 2;
+      } else i++;
+      continue;
+    }
+    if (c === "/") {
+      const d = src[i + 1];
+      if (d === "/") {
+        while (i < n && src[i] !== "\n") i++;
+        continue;
+      }
+      if (d === "*") {
+        const e = src.indexOf("*/", i + 2);
+        i = e === -1 ? n : e + 2;
+        continue;
+      }
+      if (d === undefined || d === ">" || d === "\n") {
+        i++;
+        continue;
+      }
+      let k = i - 1;
+      while (k >= 0 && (src[k] === " " || src[k] === "\t")) k--;
+      const prev = k < 0 ? "\n" : (src[k] as string);
+      let regex: boolean;
+      if (prev === ")") regex = control[k] === 1;
+      else if (prev === "}") regex = block[k] === 1;
+      else if (REGEX_AFTER.has(prev)) regex = !(prev === ">" && src[k - 1] !== "=");
+      else regex = /[a-z]/.test(prev) && REGEX_AFTER_WORD.test(src.slice(Math.max(0, k - 10), k + 1));
+      i = regex ? skipRegex(src, i) : i + 1;
+      continue;
+    }
+    if (c === "`") {
+      // code: a backtick starts a template literal (template text is handled above while it is on top of the stack)
+      push({ open: i, ch: "`", control: false, block: false, dead: false });
+      i++;
+      continue;
+    }
+    if (c === "\"" || c === "'") {
+      i++;
+      while (i < n) {
+        const e = src[i];
+        if (e === c || e === "\n") break;
+        i += e === "\\" ? 2 : 1;
+      }
+      if (i < n && src[i] === c) i++;
+      continue;
+    }
+    if (c === "(" || c === "{" || c === "[") {
+      // `.with(` and `?.with(` are method calls, not the `with` statement
+      let isControl = false;
+      if (c === "(") {
+        // a JavaScript identifier boundary, not `\b`: `$if(` is a function call, and `.with(` is a method
+        isControl = /(?:^|[^\w$.?#])(?:if|while|for(?:\s+await)?|with)\s*$/.test(src.slice(Math.max(0, i - 20), i));
+      }
+      const isBlock = c === "{" && braceOpensBlock(src, i, match);
+      push({ open: i, ch: c, control: isControl, block: isBlock, dead: false });
+    } else if (c === ")" || c === "}" || c === "]") {
+      const open = c === ")" ? "(" : c === "}" ? "{" : "[";
+      // tolerant: pop to the nearest matching opener, so an unbalanced brace cannot corrupt later pairs
+      const list = openers[open] as Delim[];
+      while (list.length && (list[list.length - 1] as Delim).dead) list.pop();
+      const matched = list.pop();
+      if (matched) {
+        while (stack.length && stack[stack.length - 1] !== matched) (stack.pop() as Delim).dead = true;
+        stack.pop();
+        match[matched.open] = i;
+        match[i] = matched.open;
+        if (matched.control) control[i] = 1;
+        if (matched.block) block[i] = 1;
+      }
+    }
+    i++;
+  }
+  const index: DelimiterIndex = { match, control, block };
+  delimiterCache.unshift({ text: src, index });
+  if (delimiterCache.length > 4) delimiterCache.pop();
+  return index;
+}
+
+/** The offset of the `(` or `{` that matches the closer at `close`, or -1. */
+function openerOf(src: string, close: number): number {
+  return delimiterIndex(src).match[close] as number;
+}
+
+/** True when the `)` at `close` ends the condition of `if`, `while`, `for` or `with`, so the next `/` starts a regex. */
+function closesControlParen(src: string, close: number): boolean {
+  return delimiterIndex(src).control[close] === 1;
+}
+
+/** True when the `}` at `close` ends a statement block (not an object literal or expression), so the next `/` starts a regex. */
+function closesBlockBrace(src: string, close: number): boolean {
+  return delimiterIndex(src).block[close] === 1;
+}
+
+/**
  * The end (exclusive) of the regular expression literal that starts at `i`, or -1 when the `/` there is a division
  * (or the closing `/` of a tag). A literal ends on its own line; `/` inside a `[...]` class does not end it. `scan`,
  * made by regexScan() for this text, keeps a walk over the whole text linear.
@@ -53,7 +283,11 @@ export function regexEnd(src: string, i: number, scan?: RegexScan): number {
   let k = i - 1;
   while (k >= 0 && (src[k] === " " || src[k] === "\t")) k--;
   const prev = k < 0 ? "\n" : (src[k] as string);
-  if (!REGEX_AFTER.has(prev)) {
+  if (prev === ")" && closesControlParen(src, k)) {
+    // `if (x) /re/.test(y)`: a regex literal starts the statement body
+  } else if (prev === "}" && closesBlockBrace(src, k)) {
+    // `{ ... } /re/.test(y)`: a regex literal starts the next statement
+  } else if (!REGEX_AFTER.has(prev)) {
     if (!/[a-z]/.test(prev) || !REGEX_AFTER_WORD.test(src.slice(Math.max(0, k - 10), k + 1))) return -1;
   } else if (prev === ">" && src[k - 1] !== "=") return -1; // a tag or a comparison, not `=> /re/`
   let inClass = false;
