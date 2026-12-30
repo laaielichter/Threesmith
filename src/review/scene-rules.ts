@@ -1181,4 +1181,29 @@ export const SCENE_RULES: Rule[] = [
       }
     },
   },
+  {
+    id: "position-set-vector",
+    category: "correctness",
+    severity: "warn",
+    title: "position.set(vector) should be copy(vector)",
+    message: "Vector3.set(x, y, z) reads its arguments as numbers; passing a Vector3 (or a .position or .scale property) sets the components to undefined or NaN.",
+    fix: "Use mesh.position.copy(vector) (or pass components: mesh.position.set(v.x, v.y, v.z)).",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        for (const m of f.text.matchAll(/\.\s*position\s*\.\s*set\s*\(([^()]*)\)/g)) {
+          const parts = splitTop(m[1] ?? "");
+          if (parts.length !== 1) continue;
+          const arg = (parts[0]?.text ?? "").trim();
+          if (!arg) continue;
+          let risky = /\.\s*(?:position|scale)$/.test(arg) || /\.\s*clone\s*\(\s*\)$/.test(arg);
+          const idm = /^([\w$]+)$/.exec(arg);
+          if (idm) {
+            const e = esc(idm[1] as string);
+            risky = new RegExp(String.raw`\b(?:const|let|var)\s+${e}\s*(?::[^=]{0,60})?=\s*(?:new\s+(?:[\w$]+\.)?Vector3\b|[\s\S]{0,80}?\.\s*clone\s*\()`).test(f.text);
+          }
+          if (risky) report(f, m.index ?? 0);
+        }
+      }
+    },
+  },
 ];
