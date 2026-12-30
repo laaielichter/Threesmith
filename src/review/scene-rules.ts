@@ -1181,4 +1181,29 @@ export const SCENE_RULES: Rule[] = [
       }
     },
   },
+  {
+    id: "camera-fov-radians",
+    category: "correctness",
+    severity: "warn",
+    title: "PerspectiveCamera field of view in radians",
+    message: "PerspectiveCamera fov is in degrees (50 or 60); a value below 4 or a bare Math.PI gives an extremely zoomed view.",
+    fix: "Pass degrees: new THREE.PerspectiveCamera(60, aspect, 0.1, 100), or THREE.MathUtils.radToDeg(1.2).",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        for (const m of f.text.matchAll(/new\s+(?:[\w$]+\.)?PerspectiveCamera\s*\(/g)) {
+          const a = callArgs(f.text, (m.index ?? 0) + m[0].length - 1);
+          if (!a) continue;
+          const arg = (splitTop(f.text.slice(a.start, a.end))[0]?.text ?? "").trim();
+          if (!arg) continue;
+          if (/\bradToDeg\s*\(/.test(arg)) continue;
+          if (/\bMath\.PI\b/.test(arg)) {
+            if (!/\b180\b/.test(arg)) report(f, m.index ?? 0);
+            continue;
+          }
+          const n = /^([0-9]*\.?[0-9]+)$/.exec(arg);
+          if (n && Number(n[1]) < 4) report(f, m.index ?? 0);
+        }
+      }
+    },
+  },
 ];
