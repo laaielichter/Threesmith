@@ -57,6 +57,17 @@ const CHUNKS = Object.keys(CHUNK_RENAMES).join("|");
 const TSL: Record<string, [string, number]> = { directionToColor: ["packNormalToRGB", 185], colorToDirection: ["unpackRGBToNormal", 185], directionToFaceDirection: ["negateOnBackSide", 185], PI2: ["TWO_PI", 181] };
 
 const BUFFER = BUFFER_GEOMETRY_PREFIXES;
+const DEGREES = String.raw`-?(?:45|90|180|270|360)(?![\d.])`;
+const DEGREE_PARTS: Record<number, string> = { 45: "Math.PI / 4", 90: "Math.PI / 2", 180: "Math.PI", 270: "Math.PI * 1.5", 360: "Math.PI * 2" };
+const DEGREE_ARG = new RegExp(String.raw`^(${DEGREES})$`);
+function degreeToRadians(raw: string): string {
+  const n = Number(raw);
+  return `${n < 0 ? "-" : ""}${DEGREE_PARTS[Math.abs(n)]}`;
+}
+const RAW_PIXEL = String.raw`(?:[\w$.]+\s*\.\s*)?(?:client|page|offset)(?:X|Y)`;
+function normalizedPointer(x: string, y: string): string {
+  return `( ${x} / window.innerWidth ) * 2 - 1, - ( ${y} / window.innerHeight ) * 2 + 1`;
+}
 
 export const FIXES: Fix[] = [
   { rule: "buffer-geometry-alias", re: new RegExp(String.raw`\b(${BUFFER})BufferGeometry\b`, "g"), replace: (m) => `${m[1]}Geometry` },
@@ -134,6 +145,54 @@ export const FIXES: Fix[] = [
     re: /(\b(?:[\w$]*[mM]aterial[\w$]*|mat|[\w$]*[lL]ight[\w$]*)(?:\s*\[[^\]]+\])?\s*\.\s*(?:color|emissive|specular|sheenColor|specularColor|attenuationColor|groundColor))\s*=(?!=)\s*(0x[\da-fA-F]+\b|'[^'\n]*'|"[^"\n]*")/g,
     replace: (m) => `${m[1]}.set( ${m[2]} )`,
   },
+  {
+    rule: "rotation-degrees",
+    re: new RegExp(String.raw`(\.rotation\s*\.\s*[xyz]\s*[-+]?=(?!=)\s*)(${DEGREES})(?!\s*[*/])`, "g"),
+    replace: (m) => `${m[1]}${degreeToRadians(m[2] ?? "")}`,
+  },
+  {
+    rule: "rotation-degrees",
+    re: new RegExp(String.raw`(\.rotate[XYZ]\s*\(\s*)(${DEGREES})(\s*\))`, "g"),
+    replace: (m) => `${m[1]}${degreeToRadians(m[2] ?? "")}${m[3]}`,
+  },
+  {
+    rule: "rotation-degrees",
+    re: /(\.rotation\s*\.\s*set\s*\()([^()\n]*)(\))/g,
+    replace: (m) => {
+      const parts = (m[2] ?? "").split(",");
+      const out = parts.map((part) => {
+        const trimmed = part.trim();
+        return DEGREE_ARG.test(trimmed) ? `${part.slice(0, part.indexOf(trimmed))}${degreeToRadians(trimmed)}` : part;
+      });
+      return `${m[1]}${out.join(",")}${m[3]}`;
+    },
+    pick: (m) => (m[2] ?? "").split(",").some((part) => DEGREE_ARG.test(part.trim())),
+  },
+  {
+    rule: "color-components-255",
+    re: /(\.setRGB\s*\(\s*|new\s+(?:[A-Za-z_$][\w$]*\s*\.\s*)?Color\s*\(\s*)(-?\d+)\s*,\s*(-?\d+)\s*,\s*(-?\d+)(\s*\))/g,
+    replace: (m) => {
+      const values = [Number(m[2]), Number(m[3]), Number(m[4])];
+      const norm = values.map((n) => (n === 0 ? "0" : n === 255 ? "1" : `${n} / 255`));
+      return `${m[1]}${norm.join(", ")}${m[5]}`;
+    },
+    pick: (m) => {
+      const values = [Number(m[2]), Number(m[3]), Number(m[4])];
+      return values.every((n) => Number.isInteger(n) && n >= 0 && n <= 255) && values.some((n) => n > 1);
+    },
+  },
+  {
+    rule: "raycast-pixel-coords",
+    re: new RegExp(String.raw`((?:const|let|var)\s+[\w$]+\s*=\s*new\s+(?:[\w$]+\s*\.\s*)?Vector2\s*\(\s*)(${RAW_PIXEL})(\s*,\s*)(${RAW_PIXEL})(\s*\))`, "g"),
+    replace: (m) => `${m[1]}${normalizedPointer(m[2] ?? "", m[4] ?? "")}${m[5]}`,
+    pick: (_m, f) => /setFromCamera\s*\(/.test(f.text),
+  },
+  {
+    rule: "raycast-pixel-coords",
+    re: new RegExp(String.raw`(\b[\w$]+\s*\.\s*set\s*\(\s*)(${RAW_PIXEL})(\s*,\s*)(${RAW_PIXEL})(\s*\))`, "g"),
+    replace: (m) => `${m[1]}${normalizedPointer(m[2] ?? "", m[4] ?? "")}${m[5]}`,
+    pick: (_m, f) => /setFromCamera\s*\(/.test(f.text),
+  },
   ...Object.entries(TSL).map(
     ([old, [to, since]]): Fix => ({
       rule: "tsl-renamed",
@@ -151,7 +210,15 @@ export const FIXES: Fix[] = [
  * Fixes that rewrite code rather than rename it (one intent only, but more than a name changes). They run only when
  * asked for: `rewrites: true`, or their rule id in `only`. A dry run counts what they would change.
  */
-export const REWRITE_RULES: ReadonlySet<string> = new Set(["transform-controls-add", "addon-path-extension", "render-args-swapped", "color-assign-number"]);
+export const REWRITE_RULES: ReadonlySet<string> = new Set([
+  "transform-controls-add",
+  "addon-path-extension",
+  "render-args-swapped",
+  "color-assign-number",
+  "rotation-degrees",
+  "color-components-255",
+  "raycast-pixel-coords",
+]);
 
 export interface FileFix {
   file: string;
