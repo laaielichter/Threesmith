@@ -1106,5 +1106,181 @@
    "Human proportions make it a man in armour: a golem is wider than tall in the chest, with a small head.",
    "Floating blocks: every block must overlap its neighbour at the joints."
   ]
+ },
+ {
+  "id": "creature.dinosaur",
+  "name": "dinosaur",
+  "description": "A prehistoric theropod such as a T. rex: a heavy body on two strong back legs, a big head with a hinged jaw, two small arms and a long counterbalancing tail.",
+  "aliases": [
+   "dinosaur",
+   "dinosaurs",
+   "t-rex",
+   "tyrannosaurus",
+   "theropod"
+  ],
+  "extends": "creature",
+  "hints": [
+   "prehistoric",
+   "fossil",
+   "extinct",
+   "giant lizard",
+   "raptor"
+  ],
+  "parts": [
+   {
+    "name": "Body",
+    "role": "body",
+    "required": true,
+    "aliases": [
+     "body",
+     "torso",
+     "romp",
+     "lichaam",
+     "trunk"
+    ]
+   },
+   {
+    "name": "Head",
+    "role": "head",
+    "required": true,
+    "count": [
+     1,
+     1
+    ],
+    "moves": [
+     {
+      "kind": "yaw",
+      "axis": "y"
+     },
+     {
+      "kind": "pitch",
+      "axis": "x"
+     }
+    ],
+    "pivot": "hinge",
+    "aliases": [
+     "head",
+     "skull",
+     "kop",
+     "hoofd"
+    ],
+    "note": "Pivot at the neck joint, so the head can turn and nod."
+   },
+   {
+    "name": "Jaw",
+    "role": "jaw",
+    "required": false,
+    "count": [
+     0,
+     1
+    ],
+    "moves": [
+     {
+      "kind": "pitch",
+      "axis": "x"
+     }
+    ],
+    "pivot": "hinge",
+    "aliases": [
+     "jaw",
+     "mandible",
+     "lower jaw",
+     "kaak"
+    ],
+    "note": "Pivot at the back of the jaw, so it can open."
+   },
+   {
+    "name": "Tail",
+    "role": "tail",
+    "required": true,
+    "count": [
+     1,
+     1
+    ],
+    "moves": [
+     {
+      "kind": "yaw",
+      "axis": "y"
+     }
+    ],
+    "pivot": "hinge",
+    "aliases": [
+     "tail",
+     "staart"
+    ],
+    "note": "Pivot at the base of the tail."
+   },
+   {
+    "name": "Leg",
+    "role": "leg",
+    "required": true,
+    "count": 2,
+    "moves": [
+     {
+      "kind": "hinge",
+      "axis": "x"
+     }
+    ],
+    "pivot": "hinge",
+    "aliases": [
+     "leg",
+     "legs",
+     "poot",
+     "poten",
+     "been",
+     "benen"
+    ],
+    "note": "Pivot at the hip: the top of the leg."
+   },
+   {
+    "name": "Arm",
+    "role": "arm",
+    "required": false,
+    "count": [
+     0,
+     2
+    ],
+    "moves": [
+     {
+      "kind": "hinge",
+      "axis": "x"
+     }
+    ],
+    "pivot": "hinge",
+    "aliases": [
+     "arm",
+     "arms",
+     "forelimb"
+    ],
+    "note": "The small arms, pivot at the shoulder."
+   }
+  ],
+  "scale": {
+   "length": [
+    2.5,
+    12.5
+   ],
+   "width": [
+    1.0,
+    4.0
+   ],
+   "height": [
+    1.5,
+    8.0
+   ],
+   "source": "general knowledge: typical theropod range, from a small raptor to a T. rex, not a standard",
+   "confidence": "C"
+  },
+  "conventions": [
+   "A theropod dinosaur is longest along z (the head at +Z), stands on two legs and carries its tail behind (-Z)."
+  ],
+  "anticipate": [
+   "A jaw and tail as separate nodes with their pivot at the joint, for an idle animation.",
+   "A collision capsule or box, not the visual mesh."
+  ],
+  "pitfalls": [
+   "A tail fused to the body cannot swing; pivot it at the base of the tail.",
+   "A head with the pivot in its middle cannot nod; pivot it at the neck joint."
+  ]
  }
 ]
