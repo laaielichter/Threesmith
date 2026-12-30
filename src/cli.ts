@@ -1,5 +1,9 @@
 #!/usr/bin/env node
 import { buildProgram } from "./program.js";
+import { handleBrokenPipe } from "./pipe.js";
+
+// A reader that stops early (`threesmith model kinds | head -1`) closes the pipe: stop quietly, do not print a stack trace.
+handleBrokenPipe(process.stdout, (code) => process.exit(code));
 
 buildProgram()
   .parseAsync(process.argv)
