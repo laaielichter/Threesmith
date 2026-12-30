@@ -1181,4 +1181,23 @@ export const SCENE_RULES: Rule[] = [
       }
     },
   },
+  {
+    id: "render-target-not-reset",
+    category: "correctness",
+    severity: "error",
+    title: "Render target left bound after rendering to a texture",
+    message: "Every render after this one goes to the texture as well, so the screen stays empty or frozen.",
+    fix: "Put the screen back after the off-screen render: renderer.setRenderTarget( null ); (or restore the target from renderer.getRenderTarget()).",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        if (/\.getRenderTarget\s*\(/.test(f.text)) continue;
+        for (const m of f.text.matchAll(/\.setRenderTarget\s*\(\s*([^)\s][^)]*)\)/g)) {
+          const arg = (m[1] ?? "").trim();
+          if (/^(?:null|undefined)$/.test(arg)) continue;
+          const rest = f.text.slice((m.index ?? 0) + m[0].length);
+          if (!/\.setRenderTarget\s*\(\s*(?:null|undefined)\s*\)/.test(rest)) report(f, m.index ?? 0);
+        }
+      }
+    },
+  },
 ];
