@@ -40,6 +40,7 @@ describe("explain", () => {
     expect(ids("WARNING: Too many active WebGL contexts. Oldest context will be lost.")).toContain("too-many-contexts");
     expect(ids("Access to image at 'x' from origin 'y' has been blocked by CORS policy")).toContain("cors");
     expect(ids("THREE.GLTFLoader: No DRACOLoader instance provided.")).toContain("decoder-path");
+    expect(ids("WebGLShadowMap: VSM shadow maps are not supported for PointLights. Use PCF or BasicShadowMap instead.")).toContain("vsm-point-light");
     expect(ids("hello world")).toEqual([]);
     expect(formatExplanations([])).toContain("No known");
   });
