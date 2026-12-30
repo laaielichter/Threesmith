@@ -1181,4 +1181,27 @@ export const SCENE_RULES: Rule[] = [
       }
     },
   },
+  {
+    id: "spotlight-angle-degrees",
+    category: "correctness",
+    severity: "warn",
+    title: "SpotLight angle in degrees",
+    message: "SpotLight.angle is the cone half-angle in radians (at most Math.PI / 2); a number above 1.6 is close to a full circle or more.",
+    fix: "Use radians: THREE.MathUtils.degToRad( 30 ) (or Math.PI / 6 for 30°).",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        for (const m of f.text.matchAll(/new\s+(?:[\w$]+\.)?SpotLight\s*\(/g)) {
+          const a = callArgs(f.text, (m.index ?? 0) + m[0].length - 1);
+          if (!a) continue;
+          const parts = splitTop(f.text.slice(a.start, a.end));
+          const arg = (parts[3]?.text ?? "").trim();
+          const n = /^([0-9]*\.?[0-9]+)$/.exec(arg);
+          if (n && Number(n[1]) > 1.6) report(f, m.index ?? 0, { message: `SpotLight.angle is in radians; ${n[1]} here is ${Math.round((Number(n[1]) * 180) / Math.PI)} degrees.`, fix: "Use radians: THREE.MathUtils.degToRad( 30 ) (or Math.PI / 6)." });
+        }
+        for (const m of f.text.matchAll(/\.angle\s*=\s*([0-9]*\.?[0-9]+)(?![*\d.])/g)) {
+          if (Number(m[1]) > 1.6) report(f, m.index ?? 0, { message: `SpotLight.angle is in radians; ${m[1]} here is ${Math.round((Number(m[1]) * 180) / Math.PI)} degrees.`, fix: "Use radians: THREE.MathUtils.degToRad( 30 ) (or Math.PI / 6)." });
+        }
+      }
+    },
+  },
 ];
