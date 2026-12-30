@@ -1181,4 +1181,40 @@ export const SCENE_RULES: Rule[] = [
       }
     },
   },
+  // ---- canvas textures ----
+  {
+    id: "canvas-texture-stale",
+    category: "correctness",
+    severity: "warn",
+    title: "Canvas drawn after its Texture is made without needsUpdate",
+    message: "A CanvasTexture uploads the canvas once. Drawing on the canvas later does not show until `texture.needsUpdate = true` is set.",
+    fix: "After drawing: board.needsUpdate = true; (the CanvasTexture variable).",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        if (f.r3f) continue;
+        const text = f.text;
+        const texRe = /(?:const|let|var)\s+([\w$]+)\s*=\s*new\s+(?:[\w$]+\.)*CanvasTexture\s*\(\s*([\w$]+)\s*\)/g;
+        for (const tm of text.matchAll(texRe)) {
+          const tex = tm[1] as string;
+          const canvas = tm[2] as string;
+          const texAt = tm.index ?? 0;
+          if (new RegExp(String.raw`(?<![\w$.])${esc(tex)}\s*\.\s*needsUpdate\s*=\s*true`).test(text)) continue;
+          const ctxRe = new RegExp(String.raw`(?:const|let|var)\s+([\w$]+)\s*=\s*${esc(canvas)}\s*\.\s*getContext\s*\(`);
+          const cm = ctxRe.exec(text);
+          if (!cm) continue;
+          const ctx = cm[1] as string;
+          const drawRe = new RegExp(String.raw`(?<![\w$.])${esc(ctx)}\s*\.\s*(?:clearRect|fillRect|strokeRect|fillText|strokeText|drawImage|putImageData)\s*\(`, "g");
+          for (const dm of text.matchAll(drawRe)) {
+            const at = dm.index ?? 0;
+            if (at <= texAt) continue; // drawn once before the texture was made
+            report(f, at, {
+              message: `Drawing on the canvas after \`${tex}\` was created does not upload the new pixels; the texture stays as it was until \`${tex}.needsUpdate = true\`.`,
+              fix: `${tex}.needsUpdate = true; after drawing on the canvas.`,
+            });
+            break;
+          }
+        }
+      }
+    },
+  },
 ];

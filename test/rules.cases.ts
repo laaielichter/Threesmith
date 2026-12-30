@@ -451,4 +451,14 @@ window.addEventListener("click", (e) => {
     fire: { "a.js": `${GL}renderer.setSize(window.innerWidth, window.innerHeight);\nconst scene = new THREE.Scene();\nconst camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 100);\nfunction onWindowResize() {\n  camera.aspect = window.innerWidth / window.innerHeight;\n  camera.updateProjectionMatrix();\n}\nwindow.addEventListener("resize", onWindowResize);\nrenderer.setAnimationLoop(() => renderer.render(scene, camera));\n` },
     quiet: { "a.js": `${GL}const scene = new THREE.Scene();\nconst camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);\nfunction onWindowResize() {\n  camera.aspect = window.innerWidth / window.innerHeight;\n  camera.updateProjectionMatrix();\n  renderer.setSize(window.innerWidth, window.innerHeight);\n}\nwindow.addEventListener("resize", onWindowResize);\nrenderer.setAnimationLoop(() => renderer.render(scene, camera));\n` },
   },
+  // ---- canvas textures ----
+  {
+    id: "canvas-texture-stale",
+    fire: {
+      "a.js": `${T}const canvas = document.createElement('canvas');\nconst ctx = canvas.getContext('2d');\nconst board = new THREE.CanvasTexture(canvas);\nboard.colorSpace = THREE.SRGBColorSpace;\nfunction setScore(n) {\n  ctx.clearRect(0, 0, 256, 256);\n  ctx.fillText(String(n), 20, 100);\n}\n`,
+    },
+    quiet: {
+      "a.js": `${T}const canvas = document.createElement('canvas');\nconst ctx = canvas.getContext('2d');\nctx.fillStyle = '#000';\nconst board = new THREE.CanvasTexture(canvas);\nfunction setScore(n) {\n  ctx.clearRect(0, 0, 256, 256);\n  ctx.fillText(String(n), 20, 100);\n  board.needsUpdate = true;\n}\n`,
+    },
+  },
 ];
