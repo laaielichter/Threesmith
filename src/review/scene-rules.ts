@@ -1181,4 +1181,30 @@ export const SCENE_RULES: Rule[] = [
       }
     },
   },
+
+  // ---- animation crossfades ----
+  {
+    id: "crossfade-not-playing",
+    category: "correctness",
+    severity: "warn",
+    title: "crossFadeTo() / crossFadeFrom() fades in an action that was never played",
+    message: "crossFadeTo() and crossFadeFrom() only change the action weights; an action that is not playing stays in its rest pose, so the model freezes.",
+    fix: "Start the action that fades in before the crossfade: run.reset().play(); idle.crossFadeTo( run, 0.3 ).",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        const text = f.text;
+        const playing = (name: string): boolean => new RegExp(String.raw`\b${esc(name)}\b[^;\n]{0,240}\.\s*play\s*\(`).test(text);
+        for (const m of text.matchAll(/([\w$]+)\s*\.\s*(crossFadeTo|crossFadeFrom)\s*\(/g)) {
+          const a = callArgs(text, (m.index ?? 0) + m[0].length - 1);
+          if (!a) continue;
+          const arg = splitTop(text.slice(a.start, a.end))[0]?.text.trim() ?? "";
+          const receiver = m[1] as string;
+          const fadeIn = m[2] === "crossFadeTo" ? arg : receiver;
+          if (!/^[\w$]+$/.test(fadeIn)) continue;
+          if (playing(fadeIn)) continue;
+          report(f, m.index ?? 0);
+        }
+      }
+    },
+  },
 ];
