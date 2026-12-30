@@ -148,6 +148,23 @@ describe("fixes for the newer rules", () => {
       want: ["import { packNormalToRGB, TWO_PI } from 'three/tsl';", "packNormalToRGB(n).mul(TWO_PI)"],
     },
     {
+      rule: "rotation-degrees",
+      files: { "a.js": `${T}mesh.rotation.y = 90;\nmesh.rotation.x = -180;\nmesh.rotateZ( 45 );\nmesh.rotation.set( 0, 270, 0 );\n` },
+      want: ["mesh.rotation.y = Math.PI / 2;", "mesh.rotation.x = -Math.PI;", "mesh.rotateZ( Math.PI / 4 );", "mesh.rotation.set( 0, Math.PI * 1.5, 0 );"],
+    },
+    {
+      rule: "color-components-255",
+      files: { "a.js": `${T}const c = new THREE.Color( 255, 128, 0 );\n` },
+      want: ["new THREE.Color( 1, 128 / 255, 0 )"],
+    },
+    {
+      rule: "raycast-pixel-coords",
+      files: {
+        "a.js": `${T}const raycaster = new THREE.Raycaster();\nconst pointer = new THREE.Vector2();\nfunction onMove( event ) {\n  pointer.set( event.clientX, event.clientY );\n  raycaster.setFromCamera( pointer, camera );\n}\n`,
+      },
+      want: ["pointer.set( ( event.clientX / window.innerWidth ) * 2 - 1, - ( event.clientY / window.innerHeight ) * 2 + 1 );"],
+    },
+    {
       rule: "shader-include-unknown",
       // a shader module without a three import is fixed too
       files: { "shader.js": "export const frag = `void main() {\n  gl_FragColor = vec4(1.0);\n  #include <encodings_fragment>\n}`;\n", "a.js": `${T}new THREE.Scene();\n` },
@@ -178,6 +195,20 @@ describe("fixes for the newer rules", () => {
     const all = fix({ path: project(files), three: THREE_DIR, rewrites: true });
     expect(all.files[0]?.rules).toEqual(["buffer-geometry-alias", "color-assign-number", "render-args-swapped"]);
     expect(all.rewritesSkipped).toBeUndefined();
+  });
+
+  it("leaves degree maths, in-range colours and normalized pointers alone", () => {
+    const src = `${T}mesh.rotation.y = 90 * Math.PI / 180;\nmesh.rotation.z = Math.PI / 2;\nconst c = new THREE.Color( 1, 0.5, 0 );\nconst raycaster = new THREE.Raycaster();\nconst pointer = new THREE.Vector2( ( event.clientX / window.innerWidth ) * 2 - 1, - ( event.clientY / window.innerHeight ) * 2 + 1 );\nraycaster.setFromCamera( pointer, camera );\n`;
+    expect(fix({ path: project({ "a.js": src }), three: THREE_DIR, rewrites: true }).total).toBe(0);
+  });
+
+  it("applies the rotation, colour and pointer rewrites only when asked", () => {
+    const files = { "a.js": `${T}mesh.rotation.y = 90;\nconst c = new THREE.Color( 255, 0, 0 );\n` };
+    const dry = fix({ path: project(files), three: THREE_DIR });
+    expect(dry.total).toBe(0);
+    expect(dry.rewritesSkipped).toMatchObject({ "rotation-degrees": 1, "color-components-255": 1 });
+    const all = fix({ path: project(files), three: THREE_DIR, rewrites: true });
+    expect(all.total).toBe(2);
   });
 
   it("leaves a chunk the project registers itself alone", () => {
