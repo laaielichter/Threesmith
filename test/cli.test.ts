@@ -1,6 +1,8 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { text } from "node:stream/consumers";
 import { describe, expect, it } from "vitest";
 import { ci } from "../src/ci.js";
 import { writeFiles } from "../src/project/journal.js";
@@ -19,6 +21,32 @@ describe("ci receipt", () => {
 });
 
 describe.skipIf(!existsSync("dist/cli.js"))("built cli", () => {
+  it("exits quietly when the reader closes stdout early (#173)", async () => {
+    // Let the reader close first, even if the entire list would fit in the pipe buffer.
+    const script = `
+      process.stdout.write("ready");
+      process.stdin.once("data", () => import("./dist/cli.js"));
+    `;
+    const child = spawn(process.execPath, ["-e", script, "dist/cli.js", "model", "kinds"]);
+    child.stdout.once("data", () => {
+      child.stdout.destroy();
+      child.stdin.end("go");
+    });
+    const [[code], stderr] = await Promise.all([once(child, "close"), text(child.stderr)]);
+    expect(stderr).toBe("");
+    expect(code).toBe(0);
+  });
+
+  it("still reports stdout errors other than EPIPE", () => {
+    const script = `
+      await import("./dist/cli.js");
+      process.stdout.emit("error", Object.assign(new Error("write EIO"), { code: "EIO" }));
+    `;
+    const result = spawnSync(process.execPath, ["--input-type=module", "-e", script, "dist/cli.js", "model", "kinds"], { encoding: "utf8" });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("Error: write EIO");
+  });
+
   it("keeps CommonJS-only projects outside graded review and dry-run fixes", () => {
     const renderer = "const renderer = new T.WebGLRenderer(); renderer.outputEncoding = T.sRGBEncoding;";
     const custom = "const custom = { applyMatrix(x) { return x; } }; custom.applyMatrix(1);";
