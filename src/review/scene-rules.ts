@@ -1181,4 +1181,23 @@ export const SCENE_RULES: Rule[] = [
       }
     },
   },
+  {
+    id: "raycast-y-flipped",
+    category: "correctness",
+    severity: "warn",
+    title: "Pointer y is not flipped for the raycaster",
+    message: "Screen y grows down but three.js y grows up: without the minus sign, a click at the top of the screen hits what is at the bottom.",
+    fix: "pointer.y = - ( ( e.clientY / innerHeight ) * 2 - 1 ) (or pointer.y = 1 - ( e.clientY / innerHeight ) * 2 ).",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        if (!/\bsetFromCamera\s*\(/.test(f.text) || f.r3f) continue;
+        for (const m of f.text.matchAll(/\b[\w$]+\s*\.\s*y\s*=\s*([^;\n]+)/g)) {
+          const expr = (m[1] ?? "").trim();
+          if (!/\b(?:clientY|pageY|offsetY)\b/.test(expr)) continue;
+          if (/^-\s*/.test(expr) || /^1\s*-/.test(expr)) continue;
+          report(f, m.index ?? 0);
+        }
+      }
+    },
+  },
 ];
