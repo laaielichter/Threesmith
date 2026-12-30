@@ -1181,4 +1181,29 @@ export const SCENE_RULES: Rule[] = [
       }
     },
   },
+  {
+    id: "vector-operators",
+    category: "correctness",
+    severity: "error",
+    title: "Arithmetic operator on a vector",
+    message: "JavaScript has no operators for vectors: `a.position + b.position` makes the text \"[object Object][object Object]\", and `-`, `*` and `/` give NaN.",
+    fix: "Use the vector methods: a.position.clone().add( b.position ), .sub(), .multiplyScalar( 0.5 ); or read one component: a.position.x - b.position.x.",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        if (/from\s+['"]three\/tsl['"]/.test(f.text)) continue;
+        const text = f.text;
+        const names = new Set<string>();
+        for (const m of text.matchAll(/\b(?:const|let|var)\s+([\w$]+)\s*=\s*new\s+(?:[\w$]+\.)?Vector[234]\s*\(/g)) names.add(m[1] as string);
+        const parts = [String.raw`(?:[\w$]+\.(?:position|scale))`, ...[...names].map(esc)].join("|");
+        const vec = new RegExp(String.raw`(?<![\w$.])(?:${parts})(?![\w$.])`, "g");
+        for (const m of text.matchAll(vec)) {
+          const start = m.index ?? 0;
+          const after = text.slice(start + m[0].length);
+          if (/^\s*[-+*/]\s*/.test(after)) { report(f, start); continue; }
+          const before = text.slice(0, start).replace(/\s+$/, "");
+          if (/[-+*/]$/.test(before) && !new RegExp(String.raw`(?:${parts})$`).test(before.replace(/[-+*/]\s*$/, "").replace(/\s+$/, ""))) report(f, start);
+        }
+      }
+    },
+  },
 ];
