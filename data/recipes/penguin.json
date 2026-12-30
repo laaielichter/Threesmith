@@ -1,0 +1,237 @@
+{
+ "version": 1,
+ "name": "penguin",
+ "archetype": "creature.bird.penguin",
+ "description": "A friendly low-poly penguin facing +Z: a plump black-backed body with a white belly, an upright head with eyes and a pointed beak, two flippers held at the sides and two short legs with webbed feet. Wings and legs are nodes with their pivot at the shoulder and hip, so they can be animated. Feet rest on y = 0.",
+ "params": [
+  {
+   "name": "height",
+   "type": "number",
+   "default": 0.9,
+   "min": 0.5,
+   "max": 1.3,
+   "description": "Height of the penguin from the feet to the top of the head in metres."
+  },
+  {
+   "name": "belly",
+   "type": "boolean",
+   "default": true,
+   "min": 0,
+   "max": 1,
+   "description": "Show the white belly patch."
+  }
+ ],
+ "materials": {
+  "penguin_back": {
+   "color": [
+    0.05,
+    0.06,
+    0.09,
+    1
+   ],
+   "metallic": 0,
+   "roughness": 0.55
+  },
+  "penguin_belly": {
+   "color": [
+    0.92,
+    0.92,
+    0.9,
+    1
+   ],
+   "metallic": 0,
+   "roughness": 0.6
+  },
+  "penguin_beak": {
+   "color": [
+    0.92,
+    0.52,
+    0.1,
+    1
+   ],
+   "metallic": 0,
+   "roughness": 0.35
+  },
+  "penguin_eye": {
+   "color": [
+    0.02,
+    0.02,
+    0.02,
+    1
+   ],
+   "metallic": 0,
+   "roughness": 0.1
+  }
+ },
+ "nodes": [
+  {
+   "name": "Penguin",
+   "children": [
+    {
+     "name": "Body",
+     "at": [
+      0,
+      "0.44 * $height",
+      0
+     ],
+     "shape": "ellipsoid",
+     "segments": 24,
+     "material": "penguin_back",
+     "radii": [
+      "0.25 * $height",
+      "0.33 * $height",
+      "0.21 * $height"
+     ],
+     "children": [
+      {
+       "name": "BellyPatch",
+       "shape": "ellipsoid",
+       "segments": 20,
+       "material": "penguin_belly",
+       "visible": "$belly",
+       "at": [
+        0,
+        "-0.03 * $height",
+        "0.13 * $height"
+       ],
+       "radii": [
+        "0.19 * $height",
+        "0.27 * $height",
+        "0.10 * $height"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Head",
+     "at": [
+      0,
+      "0.72 * $height",
+      "0.05 * $height"
+     ],
+     "children": [
+      {
+       "name": "Skull",
+       "shape": "ellipsoid",
+       "segments": 20,
+       "material": "penguin_back",
+       "at": [
+        0,
+        "0.14 * $height",
+        "0.14 * $height"
+       ],
+       "radii": [
+        "0.14 * $height",
+        "0.14 * $height",
+        "0.14 * $height"
+       ]
+      },
+      {
+       "name": "Beak",
+       "at": [
+        0,
+        "0.10 * $height",
+        "0.30 * $height"
+       ],
+       "shape": "ellipsoid",
+       "segments": 14,
+       "material": "penguin_beak",
+       "radii": [
+        "0.045 * $height",
+        "0.035 * $height",
+        "0.10 * $height"
+       ]
+      },
+      {
+       "name": "BeakTip",
+       "at": [
+        0,
+        "0.09 * $height",
+        "0.38 * $height"
+       ],
+       "shape": "ellipsoid",
+       "segments": 12,
+       "material": "penguin_beak",
+       "radii": [
+        "0.022 * $height",
+        "0.018 * $height",
+        "0.05 * $height"
+       ]
+      },
+      {
+       "name": "Eye_L",
+       "mirror": "Eye_R",
+       "shape": "ellipsoid",
+       "segments": 10,
+       "material": "penguin_eye",
+       "at": [
+        "0.075 * $height",
+        "0.17 * $height",
+        "0.20 * $height"
+       ],
+       "radii": [
+        "0.018 * $height",
+        "0.018 * $height",
+        "0.018 * $height"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Wing_L",
+     "at": [
+      "0.23 * $height",
+      "0.58 * $height",
+      0
+     ],
+     "mirror": "Wing_R",
+     "children": [
+      {
+       "name": "Flipper",
+       "shape": "box",
+       "size": [
+        "0.05 * $height",
+        "0.36 * $height",
+        "0.11 * $height"
+       ],
+       "at": [
+        "0.025 * $height",
+        "-0.18 * $height",
+        0
+       ],
+       "bevel": "0.015 * $height",
+       "material": "penguin_back"
+      }
+     ]
+    },
+    {
+     "name": "Leg_L",
+     "at": [
+      "0.10 * $height",
+      "0.11 * $height",
+      "0.02 * $height"
+     ],
+     "mirror": "Leg_R",
+     "children": [
+      {
+       "name": "Shin",
+       "shape": "box",
+       "size": [
+        "0.06 * $height",
+        "0.11 * $height",
+        "0.11 * $height"
+       ],
+       "at": [
+        "-0.03 * $height",
+        "-0.055 * $height",
+        "0.02 * $height"
+       ],
+       "bevel": "0.015 * $height",
+       "material": "penguin_beak"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

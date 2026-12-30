@@ -1106,5 +1106,69 @@
    "Human proportions make it a man in armour: a golem is wider than tall in the chest, with a small head.",
    "Floating blocks: every block must overlap its neighbour at the joints."
   ]
+ },
+ {
+  "id": "creature.bird.penguin",
+  "name": "penguin",
+  "description": "A penguin: an upright flightless seabird with a plump body, flippers instead of wings, a pointed beak, webbed feet and a white belly.",
+  "aliases": [
+   "penguin",
+   "penguins"
+  ],
+  "extends": "creature.bird",
+  "hints": [
+   "flippers",
+   "flipper",
+   "cannot fly",
+   "waddle",
+   "seabird",
+   "antarctica"
+  ],
+  "parts": [
+   {
+    "name": "Wing",
+    "role": "wing",
+    "required": true,
+    "count": 2,
+    "moves": [
+     {
+      "kind": "hinge",
+      "axis": "z"
+     }
+    ],
+    "pivot": "hinge",
+    "aliases": [
+     "wing",
+     "wings",
+     "flipper",
+     "flippers",
+     "vleugel",
+     "vleugels"
+    ],
+    "note": "The flippers, pivot at the shoulder; mirror left and right (Wing_L, Wing_R)."
+   }
+  ],
+  "scale": {
+   "length": [
+    0.4,
+    1.2
+   ],
+   "width": [
+    0.3,
+    0.9
+   ],
+   "height": [
+    0.4,
+    1.2
+   ],
+   "source": "general knowledge: penguin range, from a little blue penguin to an emperor penguin, not a standard",
+   "confidence": "C"
+  },
+  "conventions": [
+   "A penguin stands upright along y, faces +Z, and its flippers hang at the sides along x."
+  ],
+  "pitfalls": [
+   "Flippers fused to the body cannot flap; pivot them at the shoulder."
+  ]
  }
 ]
