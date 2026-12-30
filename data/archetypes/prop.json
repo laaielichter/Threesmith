@@ -3940,5 +3940,97 @@
   "pitfalls": [
    "Sink the base a little into the ground so it does not seem to float, and keep one node per stone so they can be scattered."
   ]
+ },
+ {
+  "id": "prop.umbrella",
+  "name": "umbrella",
+  "description": "An open umbrella or parasol standing on its pole, with a canopy held up by ribs.",
+  "aliases": [
+   "umbrella",
+   "umbrellas",
+   "parasol",
+   "parasols",
+   "sun umbrella",
+   "beach umbrella",
+   "patio umbrella",
+   "zonnescherm"
+  ],
+  "extends": "prop",
+  "parts": [
+   {
+    "name": "Pole",
+    "role": "shaft",
+    "required": true,
+    "count": 1,
+    "aliases": [
+     "pole",
+     "shaft",
+     "stick"
+    ]
+   },
+   {
+    "name": "Handle",
+    "role": "handle",
+    "required": true,
+    "count": 1,
+    "aliases": [
+     "handle",
+     "grip"
+    ]
+   },
+   {
+    "name": "Canopy",
+    "role": "shade",
+    "required": true,
+    "count": 1,
+    "aliases": [
+     "canopy",
+     "fabric",
+     "cover",
+     "dome"
+    ]
+   },
+   {
+    "name": "Rib",
+    "role": "support",
+    "required": true,
+    "count": [
+     4,
+     16
+    ],
+    "aliases": [
+     "rib",
+     "ribs",
+     "spoke",
+     "spokes"
+    ]
+   }
+  ],
+  "scale": {
+   "length": [
+    1.0,
+    3.0
+   ],
+   "width": [
+    1.0,
+    3.0
+   ],
+   "height": [
+    1.5,
+    3.0
+   ],
+   "source": "general knowledge: patio and beach umbrellas with a 1 to 3 m canopy, not a standard",
+   "confidence": "C"
+  },
+  "conventions": [
+   "An open umbrella stands upright on y = 0, its pole vertical along y and its canopy on top, facing up."
+  ],
+  "anticipate": [
+   "The canopy as its own node so the material or pattern can change; one rib per panel."
+  ],
+  "pitfalls": [
+   "A canopy below eye height or too narrow looks like a closed umbrella.",
+   "Ribs that end inside the canopy poke through the fabric."
+  ]
  }
 ]
