@@ -9,7 +9,7 @@ draws, and builds the 3D models it needs. Local and MIT licensed. All of it is f
 <p align="center">
   <a href="https://github.com/laaielichter/Threesmith/actions/workflows/ci.yml"><img src="https://github.com/laaielichter/Threesmith/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://www.npmjs.com/package/threesmith"><img src="https://img.shields.io/npm/v/threesmith?color=cb3837&logo=npm" alt="npm version"></a>
-  <img src="https://img.shields.io/badge/three.js-r187-049ef4?logo=threedotjs&logoColor=white" alt="Tested on three.js r187">
+  <img src="https://img.shields.io/badge/three.js-r188-049ef4?logo=threedotjs&logoColor=white" alt="Tested on three.js r188">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
   <a href="https://vscode.dev/redirect/mcp/install?name=threesmith&config=%7B%22name%22%3A%22threesmith%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22threesmith%22%2C%22mcp%22%5D%7D"><img src="https://img.shields.io/badge/VS_Code-Install_MCP_server-0098FF?logo=visualstudiocode&logoColor=white" alt="Install in VS Code"></a>
   <a href="https://cursor.com/en/install-mcp?name=threesmith&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsInRocmVlc21pdGgiLCJtY3AiXX0%3D"><img src="https://img.shields.io/badge/Cursor-Install_MCP_server-000000?logo=cursor&logoColor=white" alt="Install in Cursor"></a>
@@ -372,7 +372,7 @@ CI: `threesmith ci --check dist --compare previous --impact origin/main --junit 
 - Every page call has a time limit of 30 s (`THREESMITH_PAGE_TIMEOUT_MS`) and a run a deadline of 5 minutes
   (`THREESMITH_PAGE_DEADLINE_MS`); a page that loops forever is reported as `page-hung`, one whose renderer died as
   `page-crashed`.
-- The API lookup parses the JSDoc in `three/src`; it is tested on r187, older releases give thinner answers.
+- The API lookup parses the JSDoc in `three/src`; it is tested on r188, older releases give thinner answers.
 - The review is heuristic; the asset check follows paths written as text, not paths built at run time.
 - **Optional packages for `three_gltf`**, loaded only when used (the answer says what to install when one is missing):
   `gltf-validator` (Khronos glTF-Validator, Apache-2.0) for `validate`; `@gltf-transform/core`, `extensions` and
@@ -388,7 +388,7 @@ from npm, when you ask for one.
 **Do I need Claude Code?** No. It is a standard MCP server and a CLI; the Claude Code plugin adds hooks and skills.
 
 **Which three.js versions?** The review is pinned to the release you have installed; the upgrade plan covers r120 to
-r188. The API lookup is tested on r187.
+r188. The API lookup is tested on r188.
 
 **React Three Fiber?** Yes: R3F mistakes are in the review, and `three_model_code` writes an R3F component for a
 `.glb`. The review also has rules for Rapier and cannon-es, pmndrs `postprocessing`, and Next, Nuxt and SvelteKit.
