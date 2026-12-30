@@ -1,0 +1,178 @@
+{
+ "version": 1,
+ "name": "umbrella",
+ "archetype": "prop.umbrella",
+ "description": "An open patio umbrella standing upright: a wooden grip around the bottom of a metal pole, a faceted fabric canopy on top, and one metal rib under each canopy panel. The canopy is a polygon with one side per panel; its top faces +Y and the pole stands on y = 0.",
+ "params": [
+  {
+   "name": "radius",
+   "type": "number",
+   "default": 1.0,
+   "min": 0.5,
+   "max": 1.5,
+   "description": "Radius of the canopy in metres."
+  },
+  {
+   "name": "panels",
+   "type": "integer",
+   "default": 8,
+   "min": 6,
+   "max": 12,
+   "description": "Number of canopy panels around the pole."
+  }
+ ],
+ "materials": {
+  "umbrella_fabric": {
+   "color": [
+    0.72,
+    0.15,
+    0.13
+   ],
+   "metallic": 0,
+   "roughness": 0.75
+  },
+  "pole_metal": {
+   "color": [
+    0.72,
+    0.74,
+    0.77
+   ],
+   "metallic": 0.8,
+   "roughness": 0.3
+  },
+  "handle_wood": {
+   "color": [
+    0.34,
+    0.21,
+    0.1
+   ],
+   "metallic": 0,
+   "roughness": 0.55
+  },
+  "rib_metal": {
+   "color": [
+    0.56,
+    0.58,
+    0.62
+   ],
+   "metallic": 0.75,
+   "roughness": 0.35
+  }
+ },
+ "nodes": [
+  {
+   "name": "Umbrella",
+   "vars": {
+    "R": "$radius",
+    "N": "$panels",
+    "H": 2.1,
+    "C": "0.42 * $radius",
+    "By": "0.18"
+   },
+   "children": [
+    {
+     "name": "Handle",
+     "shape": "cylinder",
+     "radius": 0.032,
+     "height": 0.18,
+     "segments": 16,
+     "at": [
+      0,
+      0.09,
+      0
+     ],
+     "material": "handle_wood"
+    },
+    {
+     "name": "Pole",
+     "shape": "cylinder",
+     "radius": 0.016,
+     "height": "$H",
+     "segments": 16,
+     "at": [
+      0,
+      "$H / 2",
+      0
+     ],
+     "material": "pole_metal"
+    },
+    {
+     "name": "Canopy",
+     "children": [
+      {
+       "name": "Fabric",
+       "shape": "lathe",
+       "material": "umbrella_fabric",
+       "segments": "$N",
+       "at": [
+        0,
+        "$H - 0.06",
+        0
+       ],
+       "profile": [
+        [
+         "$R",
+         0
+        ],
+        [
+         "0.86 * $R",
+         "0.25 * $C"
+        ],
+        [
+         "0.62 * $R",
+         "0.62 * $C"
+        ],
+        [
+         "0.32 * $R",
+         "0.88 * $C"
+        ],
+        [
+         0,
+         "0.98 * $C"
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Ribs",
+     "children": [
+      {
+       "name": "Rib_{i}",
+       "shape": "tube",
+       "radius": 0.007,
+       "segments": 8,
+       "material": "rib_metal",
+       "at": [
+        0,
+        "$H - 0.06",
+        0
+       ],
+       "repeat": {
+        "count": "$N",
+        "around": "y"
+       },
+       "path": [
+        [
+         0.04,
+         "0.97 * $C",
+         0
+        ],
+        [
+         "0.55 * $R",
+         "0.58 * $C",
+         0
+        ],
+        [
+         "0.97 * $R",
+         0.005,
+         0
+        ]
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
