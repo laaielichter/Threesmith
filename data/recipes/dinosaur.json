@@ -1,0 +1,377 @@
+{
+ "version": 1,
+ "name": "dinosaur",
+ "archetype": "creature.dinosaur",
+ "description": "A T. rex-style theropod dinosaur facing +Z: a heavy body on two strong back legs, a big head with a hinged lower jaw, two small arms and a long counterbalancing tail. Legs, head, jaw, arms and tail are nodes with their pivot at the joint, so they can be animated. Feet rest on y = 0.",
+ "params": [
+  {
+   "name": "length",
+   "type": "number",
+   "default": 6.0,
+   "min": 3.0,
+   "max": 12.0,
+   "description": "Total length from snout to tail tip in metres."
+  },
+  {
+   "name": "jawAngle",
+   "type": "number",
+   "default": 8.0,
+   "min": 0.0,
+   "max": 35.0,
+   "description": "How far the lower jaw hangs open, in degrees."
+  }
+ ],
+ "materials": {
+  "dino_hide": {
+   "color": [
+    0.3,
+    0.36,
+    0.2,
+    1
+   ],
+   "metallic": 0,
+   "roughness": 0.7
+  },
+  "dino_belly": {
+   "color": [
+    0.62,
+    0.6,
+    0.46,
+    1
+   ],
+   "metallic": 0,
+   "roughness": 0.75
+  },
+  "dino_jaw": {
+   "color": [
+    0.26,
+    0.28,
+    0.16,
+    1
+   ],
+   "metallic": 0,
+   "roughness": 0.65
+  },
+  "dino_eye": {
+   "color": [
+    0.03,
+    0.02,
+    0.01,
+    1
+   ],
+   "metallic": 0,
+   "roughness": 0.15
+  }
+ },
+ "nodes": [
+  {
+   "name": "Dinosaur",
+   "vars": {
+    "s": "$length / 5.8"
+   },
+   "children": [
+    {
+     "name": "Body",
+     "at": [
+      0,
+      "2.45 * $s",
+      "-0.15 * $s"
+     ],
+     "shape": "ellipsoid",
+     "segments": 28,
+     "material": "dino_hide",
+     "radii": [
+      "0.75 * $s",
+      "0.65 * $s",
+      "1.45 * $s"
+     ],
+     "children": [
+      {
+       "name": "Neck",
+       "at": [
+        0,
+        "0.55 * $s",
+        "1.15 * $s"
+       ],
+       "shape": "ellipsoid",
+       "segments": 20,
+       "material": "dino_hide",
+       "radii": [
+        "0.45 * $s",
+        "0.45 * $s",
+        "0.55 * $s"
+       ]
+      },
+      {
+       "name": "Belly",
+       "at": [
+        0,
+        "-0.20 * $s",
+        "0.05 * $s"
+       ],
+       "shape": "ellipsoid",
+       "segments": 20,
+       "material": "dino_belly",
+       "radii": [
+        "0.58 * $s",
+        "0.46 * $s",
+        "1.10 * $s"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Head",
+     "at": [
+      0,
+      "3.0 * $s",
+      "1.15 * $s"
+     ],
+     "children": [
+      {
+       "name": "Skull",
+       "shape": "box",
+       "size": [
+        "0.85 * $s",
+        "0.62 * $s",
+        "1.10 * $s"
+       ],
+       "at": [
+        0,
+        "0.31 * $s",
+        "0.55 * $s"
+       ],
+       "bevel": "0.10 * $s",
+       "material": "dino_hide"
+      },
+      {
+       "name": "Snout",
+       "shape": "ellipsoid",
+       "segments": 18,
+       "material": "dino_hide",
+       "at": [
+        0,
+        "0.30 * $s",
+        "1.15 * $s"
+       ],
+       "radii": [
+        "0.30 * $s",
+        "0.22 * $s",
+        "0.32 * $s"
+       ]
+      },
+      {
+       "name": "Eye_L",
+       "mirror": "Eye_R",
+       "shape": "ellipsoid",
+       "segments": 10,
+       "material": "dino_eye",
+       "at": [
+        "0.37 * $s",
+        "0.47 * $s",
+        "0.72 * $s"
+       ],
+       "radii": [
+        "0.055 * $s",
+        "0.055 * $s",
+        "0.065 * $s"
+       ]
+      },
+      {
+       "name": "ToothRow",
+       "shape": "box",
+       "size": [
+        "0.50 * $s",
+        "0.05 * $s",
+        "0.90 * $s"
+       ],
+       "at": [
+        0,
+        "0.05 * $s",
+        "0.60 * $s"
+       ],
+       "bevel": "0.015 * $s",
+       "material": "dino_belly"
+      }
+     ]
+    },
+    {
+     "name": "Jaw",
+     "at": [
+      0,
+      "3.15 * $s",
+      "1.45 * $s"
+     ],
+     "rotate": [
+      "$jawAngle",
+      0,
+      0
+     ],
+     "children": [
+      {
+       "name": "Mandible",
+       "shape": "box",
+       "size": [
+        "0.58 * $s",
+        "0.07 * $s",
+        "0.95 * $s"
+       ],
+       "at": [
+        0,
+        "-0.035 * $s",
+        "0.475 * $s"
+       ],
+       "bevel": "0.02 * $s",
+       "material": "dino_jaw"
+      }
+     ]
+    },
+    {
+     "name": "Leg_L",
+     "at": [
+      "0.50 * $s",
+      "2.0 * $s",
+      0
+     ],
+     "mirror": "Leg_R",
+     "children": [
+      {
+       "name": "Thigh",
+       "shape": "tube",
+       "segments": 14,
+       "material": "dino_hide",
+       "path": [
+        [
+         "-0.24 * $s",
+         0,
+         0
+        ],
+        [
+         "-0.24 * $s",
+         "-0.75 * $s",
+         "0.05 * $s"
+        ],
+        [
+         "-0.28 * $s",
+         "-1.35 * $s",
+         "0.10 * $s"
+        ],
+        [
+         "-0.28 * $s",
+         "-1.90 * $s",
+         "0.10 * $s"
+        ]
+       ],
+       "radii": [
+        "0.24 * $s",
+        "0.19 * $s",
+        "0.13 * $s",
+        "0.10 * $s"
+       ]
+      },
+      {
+       "name": "Foot",
+       "shape": "ellipsoid",
+       "segments": 14,
+       "material": "dino_hide",
+       "at": [
+        "-0.28 * $s",
+        "-1.92 * $s",
+        "0.16 * $s"
+       ],
+       "radii": [
+        "0.10 * $s",
+        "0.06 * $s",
+        "0.18 * $s"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Arm_L",
+     "at": [
+      "0.55 * $s",
+      "2.55 * $s",
+      "0.95 * $s"
+     ],
+     "mirror": "Arm_R",
+     "children": [
+      {
+       "name": "Forearm",
+       "shape": "tube",
+       "segments": 10,
+       "material": "dino_hide",
+       "path": [
+        [
+         0,
+         "-0.036 * $s",
+         "0.048 * $s"
+        ],
+        [
+         0,
+         "-0.196 * $s",
+         "0.168 * $s"
+        ],
+        [
+         0,
+         "-0.32 * $s",
+         "0.24 * $s"
+        ]
+       ],
+       "radii": [
+        "0.06 * $s",
+        "0.05 * $s",
+        "0.04 * $s"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Tail",
+     "at": [
+      0,
+      "2.45 * $s",
+      "-1.45 * $s"
+     ],
+     "shape": "tube",
+     "segments": 14,
+     "material": "dino_hide",
+     "path": [
+      [
+       0,
+       "-0.279 * $s",
+       "-0.028 * $s"
+      ],
+      [
+       0,
+       "-0.329 * $s",
+       "-0.526 * $s"
+      ],
+      [
+       0,
+       "-0.45 * $s",
+       "-1.0 * $s"
+      ],
+      [
+       0,
+       "-0.72 * $s",
+       "-1.38 * $s"
+      ],
+      [
+       0,
+       "-1.05 * $s",
+       "-1.62 * $s"
+      ]
+     ],
+     "radii": [
+      "0.28 * $s",
+      "0.24 * $s",
+      "0.17 * $s",
+      "0.10 * $s",
+      "0.045 * $s"
+     ]
+    }
+   ]
+  }
+ ]
+}
