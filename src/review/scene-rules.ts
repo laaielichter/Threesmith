@@ -38,6 +38,30 @@ function refs(text: string, name: string): { at: number; after: string }[] {
   }));
 }
 
+/** `{...}` ranges of a file. */
+function braceRanges(text: string): { start: number; end: number }[] {
+  const out: { start: number; end: number }[] = [];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== "{") continue;
+    const end = closeOf(text, i);
+    if (end > i) out.push({ start: i, end });
+  }
+  return out;
+}
+
+/** True when the block opening at `open` is an if/for/while/switch/try/else/catch body, not a function body. */
+function controlBlock(text: string, open: number): boolean {
+  const before = text.slice(Math.max(0, open - 160), open);
+  return /(?:\b(?:if|for|while|switch|catch|with)\s*\([^;{}]*\)|\belse|\btry|\bfinally|\bdo)\s*$/.test(before);
+}
+
+/** Innermost function or callback body that contains `at` (control blocks like if/for are walked through); undefined at the top level. */
+function codeBodyAt(text: string, at: number, blocks = braceRanges(text)): { start: number; end: number } | undefined {
+  const inside = blocks.filter((b) => b.start < at && at < b.end).sort((a, b) => a.end - a.start - (b.end - b.start));
+  for (const b of inside) if (!controlBlock(text, b.start)) return b;
+  return undefined;
+}
+
 const CONTROLS = "OrbitControls|MapControls|TrackballControls|ArcballControls|FlyControls|FirstPersonControls|TransformControls|PointerLockControls";
 const BUNDLERS = /^(?:vite|webpack|parcel|rollup|esbuild|snowpack|wmr|astro|next|nuxt|@sveltejs\/kit|@vitejs\/[\w-]+|@web\/dev-server|react-scripts|@angular\/cli|gatsby|vue-cli-service|@vue\/cli-service|turbopack|rspack|@rspack\/cli|bun)$/;
 
@@ -1177,6 +1201,83 @@ export const SCENE_RULES: Rule[] = [
         for (const b of componentBodies(f)) {
           const body = renderOnly(f.text.slice(b.start + 1, b.end));
           for (const m of body.matchAll(heavy)) report(f, b.start + 1 + (m.index ?? 0));
+        }
+      }
+    },
+  },
+  // ---- loaders: using an object before the load callback runs ----
+  {
+    id: "add-before-load",
+    category: "correctness",
+    severity: "error",
+    title: "Object added before its loader callback gives it a value",
+    message: "The object is only given a value inside the loader callback, so using it right after `loader.load(...)` passes `undefined` (three logs \"object not an instance of THREE.Object3D\").",
+    fix: "Use the object inside the callback: loader.load('/robot.glb', (gltf) => { const model = gltf.scene; scene.add(model); }); (or await loader.loadAsync(url)).",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        const text = f.text;
+        const ranges = braceRanges(text);
+        const declRe = /(?:^|[;{}\n])\s*(?:let|var)\s+([\w$]+)\s*(?:=[^;\n]*)?;/g;
+        const decls: { name: string; start: number; end: number }[] = [];
+        for (const dm of text.matchAll(declRe)) decls.push({ name: dm[1] as string, start: dm.index ?? 0, end: (dm.index ?? 0) + dm[0].length });
+        const callbacks: { start: number; end: number; loadAt: number; loadEnd: number; body: string }[] = [];
+        for (const lm of text.matchAll(/\.\s*load\s*\(/g)) {
+          const open = (lm.index ?? 0) + lm[0].length - 1;
+          const args = callArgs(text, open);
+          if (!args) continue;
+          const cb = splitTop(text.slice(args.start, args.end))[1];
+          if (!cb) continue;
+          const head = /^\s*(?:async\s+)?(?:function\b[^(]{0,80})?(?:\(|([\w$]+)\s*=>)/.exec(cb.text);
+          if (!head) continue;
+          let i = head[0].length;
+          if (!head[1]) {
+            const close = closeOf(cb.text, i - 1);
+            if (close < 0) continue;
+            i = close + 1;
+          }
+          const op = /^\s*(?::[^={]{0,160})?(?:=>\s*)?\{/.exec(cb.text.slice(i, i + 240));
+          if (!op) continue;
+          const st = i + op[0].length - 1;
+          const en = closeOf(cb.text, st);
+          if (en <= st) continue;
+          const absStart = args.start + cb.at + st;
+          const absEnd = args.start + cb.at + en;
+          const closeParen = closeOf(text, open);
+          const loadEnd = closeParen > 0 ? closeParen + 1 : args.start + cb.at + cb.text.length;
+          callbacks.push({ start: absStart, end: absEnd, loadAt: lm.index ?? 0, loadEnd, body: text.slice(absStart, absEnd + 1) });
+        }
+        if (!callbacks.length) continue;
+        const loaded = new Map<string, { loadAt: number; loadEnd: number }>();
+        for (const d of decls) {
+          for (const c of callbacks) {
+            if (!new RegExp(String.raw`(?<![\w$.])${esc(d.name)}\s*=(?!=)`).test(c.body)) continue;
+            const prev = loaded.get(d.name);
+            if (!prev || c.loadEnd < prev.loadEnd) loaded.set(d.name, { loadAt: c.loadAt, loadEnd: c.loadEnd });
+          }
+        }
+        for (const [name, info] of loaded) {
+          const useRe = new RegExp(String.raw`(?<![\w$.])${esc(name)}(?![\w$])`, "g");
+          for (const um of text.matchAll(useRe)) {
+            const at = um.index ?? 0;
+            if (at <= info.loadEnd) continue;
+            if (decls.some((d) => d.start <= at && at <= d.end)) continue;
+            if (callbacks.some((c) => c.start <= at && at <= c.end)) continue;
+            const useBody = codeBodyAt(text, at, ranges);
+            const loadBody = codeBodyAt(text, info.loadEnd - 1, ranges);
+            if ((useBody?.start ?? -1) !== (loadBody?.start ?? -1)) continue;
+            const lineStart = text.lastIndexOf("\n", at) + 1;
+            const lineEnd = text.indexOf("\n", at);
+            const line = text.slice(lineStart, lineEnd < 0 ? text.length : lineEnd);
+            if (new RegExp(String.raw`\bif\s*\([^)]*\b${esc(name)}\b`).test(line)) continue;
+            const before = text.slice(Math.max(0, at - 12), at).trimEnd();
+            const after = text.slice(at + name.length, at + name.length + 4).trimStart();
+            if (before.endsWith("!") || before.endsWith("typeof") || /^(?:\?|&&|\|\|)/.test(after)) continue;
+            report(f, at, {
+              message: `\`${name}\` is still undefined here: it is only given a value inside the loader callback above, so this line fails or uses nothing.`,
+              fix: `Move this use inside the load callback (or await loader.loadAsync(url) before it).`,
+            });
+            break;
+          }
         }
       }
     },
