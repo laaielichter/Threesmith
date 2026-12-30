@@ -1,0 +1,323 @@
+{
+ "version": 1,
+ "name": "skateboard",
+ "archetype": "prop.skateboard",
+ "description": "A complete skateboard facing +Z: a maple deck with raised nose and tail, grip tape on top, two metal trucks under the ends and four urethane wheels on the truck axles. The wheels spin about the x axis (their hub is the node origin) and the front and rear truck assemblies are separate nodes so they can tilt (steer).",
+ "params": [
+  {
+   "name": "length",
+   "type": "number",
+   "default": 0.8,
+   "min": 0.6,
+   "max": 1.0,
+   "description": "Length of the deck in metres (a standard street deck is about 0.8)."
+  },
+  {
+   "name": "wheelRadius",
+   "type": "number",
+   "default": 0.027,
+   "min": 0.02,
+   "max": 0.04,
+   "description": "Wheel radius in metres (56 mm wheels are about 0.028)."
+  }
+ ],
+ "materials": {
+  "deck_wood": {
+   "color": [
+    0.62,
+    0.4,
+    0.21
+   ],
+   "metallic": 0,
+   "roughness": 0.6
+  },
+  "deck_grip": {
+   "color": [
+    0.09,
+    0.09,
+    0.1
+   ],
+   "metallic": 0,
+   "roughness": 0.9
+  },
+  "truck_metal": {
+   "color": [
+    0.64,
+    0.66,
+    0.69
+   ],
+   "metallic": 0.85,
+   "roughness": 0.3
+  },
+  "wheel_urethane": {
+   "color": [
+    0.9,
+    0.85,
+    0.68
+   ],
+   "metallic": 0,
+   "roughness": 0.55
+  },
+  "wheel_hub": {
+   "color": [
+    0.56,
+    0.57,
+    0.6
+   ],
+   "metallic": 0.7,
+   "roughness": 0.35
+  }
+ },
+ "nodes": [
+  {
+   "name": "Skateboard",
+   "vars": {
+    "L": "$length",
+    "W": 0.21,
+    "T": 0.012,
+    "R": "$wheelRadius",
+    "DY": "2 * $wheelRadius + 0.036",
+    "zT": "0.3 * $length",
+    "nL": "0.19 * $length",
+    "nT": "rad(18)",
+    "xW": 0.085
+   },
+   "children": [
+    {
+     "name": "Deck",
+     "material": "deck_wood",
+     "children": [
+      {
+       "name": "Board",
+       "shape": "box",
+       "size": [
+        "$W",
+        "$T",
+        "0.62 * $length"
+       ],
+       "bevel": 0.004,
+       "at": [
+        0,
+        "$DY",
+        0
+       ]
+      },
+      {
+       "name": "Nose",
+       "shape": "box",
+       "size": [
+        "$W",
+        "$T",
+        "$nL"
+       ],
+       "bevel": 0.004,
+       "rotate": [
+        -18,
+        0,
+        0
+       ],
+       "at": [
+        0,
+        "$DY + 0.095 * $nL * sin($nT)",
+        "0.31 * $length + 0.5 * $nL * cos($nT)"
+       ]
+      },
+      {
+       "name": "Tail",
+       "shape": "box",
+       "size": [
+        "$W",
+        "$T",
+        "$nL"
+       ],
+       "bevel": 0.004,
+       "rotate": [
+        18,
+        0,
+        0
+       ],
+       "at": [
+        0,
+        "$DY + 0.095 * $nL * sin($nT)",
+        "-0.31 * $length - 0.5 * $nL * cos($nT)"
+       ]
+      },
+      {
+       "name": "Grip",
+       "shape": "box",
+       "size": [
+        "$W * 0.96",
+        0.002,
+        "0.62 * $length * 0.98"
+       ],
+       "at": [
+        0,
+        "$DY + $T / 2 + 0.001",
+        0
+       ],
+       "material": "deck_grip"
+      }
+     ]
+    },
+    {
+     "name": "Truck_Front",
+     "material": "truck_metal",
+     "children": [
+      {
+       "name": "Hanger",
+       "shape": "box",
+       "size": [
+        0.06,
+        "$DY - 0.02",
+        0.058
+       ],
+       "bevel": 0.006,
+       "at": [
+        0,
+        "($DY - 0.02) / 2 + 0.01",
+        "$zT"
+       ]
+      },
+      {
+       "name": "Base",
+       "shape": "box",
+       "size": [
+        "$W * 0.26",
+        0.01,
+        0.085
+       ],
+       "bevel": 0.002,
+       "at": [
+        0,
+        "$DY - $T / 2 - 0.004",
+        "$zT"
+       ]
+      },
+      {
+       "name": "Axle",
+       "shape": "cylinder",
+       "radius": 0.007,
+       "height": "2 * $xW + 0.02",
+       "axis": "x",
+       "segments": 12,
+       "at": [
+        0,
+        "$wheelRadius",
+        "$zT"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Truck_Rear",
+     "material": "truck_metal",
+     "children": [
+      {
+       "name": "Hanger",
+       "shape": "box",
+       "size": [
+        0.06,
+        "$DY - 0.02",
+        0.058
+       ],
+       "bevel": 0.006,
+       "at": [
+        0,
+        "($DY - 0.02) / 2 + 0.01",
+        "-$zT"
+       ]
+      },
+      {
+       "name": "Base",
+       "shape": "box",
+       "size": [
+        "$W * 0.26",
+        0.01,
+        0.085
+       ],
+       "bevel": 0.002,
+       "at": [
+        0,
+        "$DY - $T / 2 - 0.004",
+        "-$zT"
+       ]
+      },
+      {
+       "name": "Axle",
+       "shape": "cylinder",
+       "radius": 0.007,
+       "height": "2 * $xW + 0.02",
+       "axis": "x",
+       "segments": 12,
+       "at": [
+        0,
+        "$wheelRadius",
+        "-$zT"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Wheel_FL",
+     "shape": "cylinder",
+     "radius": "$wheelRadius",
+     "height": 0.04,
+     "axis": "x",
+     "segments": 20,
+     "bevel": 0.006,
+     "material": "wheel_urethane",
+     "at": [
+      "$xW",
+      "$wheelRadius",
+      "$zT"
+     ]
+    },
+    {
+     "name": "Wheel_FR",
+     "shape": "cylinder",
+     "radius": "$wheelRadius",
+     "height": 0.04,
+     "axis": "x",
+     "segments": 20,
+     "bevel": 0.006,
+     "material": "wheel_urethane",
+     "at": [
+      "-$xW",
+      "$wheelRadius",
+      "$zT"
+     ]
+    },
+    {
+     "name": "Wheel_RL",
+     "shape": "cylinder",
+     "radius": "$wheelRadius",
+     "height": 0.04,
+     "axis": "x",
+     "segments": 20,
+     "bevel": 0.006,
+     "material": "wheel_urethane",
+     "at": [
+      "$xW",
+      "$wheelRadius",
+      "-$zT"
+     ]
+    },
+    {
+     "name": "Wheel_RR",
+     "shape": "cylinder",
+     "radius": "$wheelRadius",
+     "height": 0.04,
+     "axis": "x",
+     "segments": 20,
+     "bevel": 0.006,
+     "material": "wheel_urethane",
+     "at": [
+      "-$xW",
+      "$wheelRadius",
+      "-$zT"
+     ]
+    }
+   ]
+  }
+ ]
+}
