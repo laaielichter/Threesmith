@@ -451,4 +451,29 @@ window.addEventListener("click", (e) => {
     fire: { "a.js": `${GL}renderer.setSize(window.innerWidth, window.innerHeight);\nconst scene = new THREE.Scene();\nconst camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 100);\nfunction onWindowResize() {\n  camera.aspect = window.innerWidth / window.innerHeight;\n  camera.updateProjectionMatrix();\n}\nwindow.addEventListener("resize", onWindowResize);\nrenderer.setAnimationLoop(() => renderer.render(scene, camera));\n` },
     quiet: { "a.js": `${GL}const scene = new THREE.Scene();\nconst camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);\nfunction onWindowResize() {\n  camera.aspect = window.innerWidth / window.innerHeight;\n  camera.updateProjectionMatrix();\n  renderer.setSize(window.innerWidth, window.innerHeight);\n}\nwindow.addEventListener("resize", onWindowResize);\nrenderer.setAnimationLoop(() => renderer.render(scene, camera));\n` },
   },
+  {
+    id: "keydown-movement",
+    fire: { "a.js": `${T}addEventListener('keydown', (e) => {\n  if (e.key === 'w') player.position.z -= 0.5;\n});\n` },
+    quiet: { "a.js": `${T}const keys = new Set();\naddEventListener('keydown', (e) => keys.add(e.code));\naddEventListener('keyup', (e) => keys.delete(e.code));\nrenderer.setAnimationLoop(() => {\n  if (keys.has('KeyW')) player.position.z -= 4 * delta;\n});\n` },
+  },
+  {
+    id: "keydown-movement",
+    fire: { "a.js": `${T}addEventListener('keydown', (e) => {\n  if (e.key === 'w') player.position.z -= 0.5;\n});\n` },
+    quiet: { "a.js": `${T}const keys = new Set();\naddEventListener('keydown', (e) => keys.add(e.code));\naddEventListener('keyup', (e) => keys.delete(e.code));\nrenderer.setAnimationLoop(() => {\n  if (keys.has('KeyW')) player.position.z -= 4 * delta;\n});\n` },
+  },
+  {
+    id: "composer-no-render-pass",
+    fire: { "a.js": `${T}import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';\nconst composer = new EffectComposer(renderer);\ncomposer.addPass(new UnrealBloomPass(new THREE.Vector2(512, 512), 1, 0.4, 0.8));\ncomposer.addPass(new OutputPass());\n` },
+    quiet: { "a.js": `${T}import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';\nconst composer = new EffectComposer(renderer);\ncomposer.addPass(new RenderPass(scene, camera));\ncomposer.addPass(new UnrealBloomPass(new THREE.Vector2(512, 512), 1, 0.4, 0.8));\ncomposer.addPass(new OutputPass());\n` },
+  },
+  {
+    id: "render-target-not-reset",
+    fire: { "a.js": `${T}const target = new THREE.WebGLRenderTarget(512, 512);\nrenderer.setAnimationLoop(() => {\n  renderer.setRenderTarget(target);\n  renderer.render(mirrorScene, mirrorCamera);\n  renderer.render(scene, camera);\n});\n` },
+    quiet: { "a.js": `${T}const target = new THREE.WebGLRenderTarget(512, 512);\nrenderer.setAnimationLoop(() => {\n  renderer.setRenderTarget(target);\n  renderer.render(mirrorScene, mirrorCamera);\n  renderer.setRenderTarget(null);\n  renderer.render(scene, camera);\n});\n` },
+  },
+  {
+    id: "screenshot-empty",
+    fire: { "a.js": `${T}const renderer = new THREE.WebGLRenderer();\nbutton.addEventListener('click', () => {\n  const url = renderer.domElement.toDataURL('image/png');\n  save(url);\n});\n` },
+    quiet: { "a.js": `${T}const renderer = new THREE.WebGLRenderer();\nbutton.addEventListener('click', () => {\n  renderer.render(scene, camera);\n  const url = renderer.domElement.toDataURL('image/png');\n  save(url);\n});\n` },
+  },
 ];

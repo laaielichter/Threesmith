@@ -1181,4 +1181,106 @@ export const SCENE_RULES: Rule[] = [
       }
     },
   },
+  {
+    id: "keydown-movement",
+    category: "correctness",
+    severity: "info",
+    title: "Movement inside a keydown handler",
+    message: "The keyboard repeats at its own pace, so moving in a keydown handler gives jerky steps and only one key at a time.",
+    fix: "Track pressed keys (keys.add( e.code ) on keydown, delete on keyup) and move every frame with delta in setAnimationLoop (see docs/games.md).",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        for (const m of f.text.matchAll(/addEventListener\s*\(\s*['"]keydown['"]\s*,/g)) {
+          const open = (m.index ?? 0) + m[0].length - 1;
+          const close = closeOf(f.text, open);
+          if (close < 0) continue;
+          const body = f.text.slice(open + 1, close);
+          if (/\brepeat\b/.test(body)) continue;
+          const re = /(?:\.(?:position|rotation)\s*\.\s*[xyz]\s*[-+]?=\s*|\.translate[XYZ]?\s*\(\s*)(-?\d*\.\d+)\b/g;
+          for (const mm of body.matchAll(re)) report(f, open + 1 + (mm.index ?? 0));
+        }
+      }
+    },
+  },
+  {
+    id: "keydown-movement",
+    category: "correctness",
+    severity: "info",
+    title: "Movement inside a keydown handler",
+    message: "The keyboard repeats at its own pace, so moving in a keydown handler gives jerky steps and only one key at a time.",
+    fix: "Track pressed keys (keys.add( e.code ) on keydown, delete on keyup) and move every frame with delta in setAnimationLoop (see docs/games.md).",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        for (const m of f.text.matchAll(/addEventListener\s*\(\s*['"]keydown['"]\s*,/g)) {
+          const open = (m.index ?? 0) + m[0].length - 1;
+          const close = closeOf(f.text, open);
+          if (close < 0) continue;
+          const body = f.text.slice(open + 1, close);
+          if (/\brepeat\b/.test(body)) continue;
+          const re = /(?:\.(?:position|rotation)\s*\.\s*[xyz]\s*[-+]?=\s*|\.translate[XYZ]?\s*\(\s*)(-?\d*\.\d+)\b/g;
+          for (const mm of body.matchAll(re)) report(f, open + 1 + (mm.index ?? 0));
+        }
+      }
+    },
+  },
+  {
+    id: "composer-no-render-pass",
+    category: "correctness",
+    severity: "error",
+    title: "EffectComposer without a RenderPass",
+    message: "The composer only runs its passes; without one that draws the scene, the effects work on an empty picture and the page is black.",
+    fix: "composer.addPass( new RenderPass( scene, camera ) ); as the first pass (import { RenderPass } from 'three/addons/postprocessing/RenderPass.js').",
+    check(ctx, report) {
+      if (/\b(?:RenderPass|SSAARenderPass|TAARenderPass|RenderPixelatedPass|TexturePass)\b/.test(whole(ctx))) return;
+      for (const c of created(ctx, "EffectComposer")) if (/from\s+['"]three\/(?:addons|examples\/jsm)\/postprocessing\/EffectComposer\.js['"]/.test(c.f.text)) report(c.f, c.at);
+    },
+  },
+  {
+    id: "render-target-not-reset",
+    category: "correctness",
+    severity: "error",
+    title: "Render target left bound after rendering to a texture",
+    message: "Every render after this one goes to the texture as well, so the screen stays empty or frozen.",
+    fix: "Put the screen back after the off-screen render: renderer.setRenderTarget( null ); (or restore the target from renderer.getRenderTarget()).",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        if (/\.getRenderTarget\s*\(/.test(f.text)) continue;
+        for (const m of f.text.matchAll(/\.setRenderTarget\s*\(\s*([^)\s][^)]*)\)/g)) {
+          const arg = (m[1] ?? "").trim();
+          if (/^(?:null|undefined)$/.test(arg)) continue;
+          const rest = f.text.slice((m.index ?? 0) + m[0].length);
+          if (!/\.setRenderTarget\s*\(\s*(?:null|undefined)\s*\)/.test(rest)) report(f, m.index ?? 0);
+        }
+      }
+    },
+  },
+  {
+    id: "screenshot-empty",
+    category: "correctness",
+    severity: "warn",
+    title: "Canvas read back without a fresh render",
+    message: "After a frame is shown the browser may clear the drawing buffer, so toDataURL() / toBlob() can capture an empty picture.",
+    fix: "Render in the same handler first ( renderer.render( scene, camera ) ) before reading the canvas, or create the renderer with preserveDrawingBuffer: true.",
+    check(ctx, report) {
+      if (/preserveDrawingBuffer\s*:\s*true/.test(whole(ctx))) return;
+      for (const f of ctx.three) {
+        for (const m of f.text.matchAll(/\.domElement\s*\.\s*(?:toDataURL|toBlob)\s*\(/g)) {
+          const at = m.index ?? 0;
+          let depth = 0;
+          let open = -1;
+          for (let i = at - 1; i >= 0; i--) {
+            const c = f.text[i];
+            if (c === "}") depth++;
+            else if (c === "{") {
+              if (depth === 0) { open = i; break; }
+              depth--;
+            }
+          }
+          const before = open >= 0 ? f.text.slice(open + 1, at) : f.text.slice(0, at);
+          if (/\.render\s*\(|\.renderAsync\s*\(/.test(before)) continue;
+          report(f, at);
+        }
+      }
+    },
+  },
 ];

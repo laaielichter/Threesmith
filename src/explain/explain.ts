@@ -420,6 +420,13 @@ const PATTERNS: Pattern[] = [
     fix: "Run three_fix (pure renames) and three_review; look the new name up with three_api.",
     detail: (m, index) => (m[1] ? where(index, m[1]) : undefined),
   },
+  {
+    id: "vsm-point-light",
+    re: /VSM shadow maps are not supported for PointLights/i,
+    title: "VSM shadows with a PointLight",
+    cause: "VSMShadowMap needs a cube shadow map for a PointLight, which three.js does not support; the light casts no shadow with it.",
+    fix: "Set renderer.shadowMap.type = THREE.PCFShadowMap (or BasicShadowMap), or let a DirectionalLight or SpotLight cast the shadow.",
+  },
 ];
 
 export function explain(message: string, index?: ApiIndex): Explanation[] {
