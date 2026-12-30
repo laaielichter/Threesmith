@@ -3940,5 +3940,99 @@
   "pitfalls": [
    "Sink the base a little into the ground so it does not seem to float, and keep one node per stone so they can be scattered."
   ]
+ },
+ {
+  "id": "prop.skateboard",
+  "name": "skateboard",
+  "description": "A skateboard: a long deck on two trucks with four wheels.",
+  "aliases": [
+   "skateboard",
+   "skateboards",
+   "skate board",
+   "skate-board",
+   "skate deck",
+   "skateboard deck"
+  ],
+  "extends": "prop",
+  "parts": [
+   {
+    "name": "Deck",
+    "role": "body",
+    "required": true,
+    "count": 1,
+    "aliases": [
+     "deck",
+     "board",
+     "deck board"
+    ]
+   },
+   {
+    "name": "Truck",
+    "role": "axle",
+    "required": true,
+    "count": [
+     2,
+     2
+    ],
+    "aliases": [
+     "truck",
+     "trucks",
+     "truck assembly"
+    ],
+    "moves": [
+     {
+      "kind": "steer",
+      "axis": "z"
+     }
+    ],
+    "pivot": "mount",
+    "note": "One truck under the nose and one under the tail."
+   },
+   {
+    "name": "Wheel",
+    "role": "wheel",
+    "required": true,
+    "count": 4,
+    "moves": [
+     {
+      "kind": "spin",
+      "axis": "x"
+     }
+    ],
+    "pivot": "hub",
+    "aliases": [
+     "wheel",
+     "wheels",
+     "tire",
+     "tyre"
+    ]
+   }
+  ],
+  "scale": {
+   "length": [
+    0.6,
+    1.0
+   ],
+   "width": [
+    0.18,
+    0.3
+   ],
+   "height": [
+    0.08,
+    0.18
+   ],
+   "source": "general knowledge: typical skateboard deck 0.7 to 0.85 m long, 0.2 m wide; not a standard",
+   "confidence": "C"
+  },
+  "conventions": [
+   "A skateboard stands on its wheels (y = 0), its length runs along z with the nose towards +Z, and the deck is about 0.1 m off the ground."
+  ],
+  "anticipate": [
+   "The deck as its own node, raised nose and tail, and each truck assembly as a separate node so it can tilt (steer)."
+  ],
+  "pitfalls": [
+   "A wheel whose origin is not at its hub wobbles when it spins.",
+   "A deck flat on the wheels with no ground clearance hides the trucks and wheels."
+  ]
  }
 ]
