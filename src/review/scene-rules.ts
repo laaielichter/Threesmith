@@ -544,6 +544,36 @@ export const SCENE_RULES: Rule[] = [
       }
     },
   },
+  {
+    id: "attribute-name-plural",
+    category: "correctness",
+    severity: "error",
+    title: "Plural or misspelled built-in buffer attribute name",
+    message: "three.js only reads vertex attributes by their exact singular names (`position`, `normal`, `uv`, `color`), so a plural name makes the mesh invisible or unlit.",
+    fix: "Use the singular attribute name: geometry.setAttribute( 'position', ... ) (not 'positions' / 'vertices'), 'normal', 'uv', or 'color'.",
+    check(ctx, report) {
+      const right: Record<string, string> = {
+        positions: "position",
+        normals: "normal",
+        uvs: "uv",
+        colors: "color",
+        vertices: "position",
+      };
+      for (const f of ctx.three) {
+        for (const m of f.text.matchAll(/\.setAttribute\s*\(\s*(['"`])(positions|normals|uvs|colors|vertices)\1/g)) {
+          const bad = m[2] ?? "";
+          const good = right[bad];
+          if (!good) continue;
+          // A ShaderMaterial / RawShaderMaterial declaring `attribute vec3 positions` really means that name.
+          if (new RegExp(String.raw`\b(?:attribute|in)\s+(?:float|vec[234]|mat[234]|int)\s+${bad}\b`).test(ctx.all)) continue;
+          report(f, m.index ?? 0, {
+            message: `\`setAttribute('${bad}', ...)\` is ignored by three.js built-in materials; three reads \`'${good}'\`.`,
+            fix: `Rename the attribute to \`'${good}'\`: geometry.setAttribute( '${good}', ... ).`,
+          });
+        }
+      }
+    },
+  },
   legacy("update-range-removed", "updateRange was replaced by addUpdateRange()", /\.updateRange\b/, "`BufferAttribute.updateRange` was deprecated in r159 and removed in r169.", "attribute.clearUpdateRanges(); attribute.addUpdateRange( start, count ); attribute.needsUpdate = true;", { deprecatedIn: 159, removedIn: 169, introducedIn: 159 }),
 
   // ---- camera and depth ----
