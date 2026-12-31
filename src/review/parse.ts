@@ -9,6 +9,12 @@ import type { Ctx, Report, Rule } from "./types.js";
  * ShaderMaterial gets, and the tables of the installed three (shader chunk names, the export lists of its builds).
  */
 
+const digits = String.raw`\d(?:_?\d)*`;
+const integer = String.raw`(?:0|[1-9](?:_?\d)*)`;
+/** A JavaScript number literal with an optional unary sign, captured as one group. */
+export const numberLiteral = String.raw`((?:[+-]\s*)?(?:0[xX][\da-fA-F](?:_?[\da-fA-F])*|0[bB][01](?:_?[01])*|0[oO][0-7](?:_?[0-7])*|(?:`
+  + integer + `(?:\\.(?:${digits})?)?|\\.${digits})(?:[eE][+-]?${digits})?))`;
+
 /** Index of the closing quote of the string literal that starts at `i` (template literals with `${}` included). */
 export function stringEnd(text: string, i: number): number {
   // templates inside `${}` inside templates: past any depth real code has, the rest counts as one string

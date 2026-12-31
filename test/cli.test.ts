@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -15,6 +15,13 @@ describe("ci receipt", () => {
     expect(bad.ok).toBe(false);
     expect(bad.reasons.join(" ")).toContain("below the minimum");
     expect(bad.markdown).toContain("❌ fail");
+  });
+
+  it("rejects an invalid failOn or minScore before reviewing", async () => {
+    const dir = project({});
+    await expect(ci({ path: dir, failOn: "warning" as never })).rejects.toThrow('--fail-on must be error, warn, info or none (got "warning")');
+    await expect(ci({ path: dir, minScore: Number("abc") })).rejects.toThrow('--min-score must be a number from 0 to 100 (got "NaN")');
+    await expect(ci({ path: dir, minScore: 101 })).rejects.toThrow('--min-score must be a number from 0 to 100 (got "101")');
   });
 });
 
@@ -52,6 +59,19 @@ describe.skipIf(!existsSync("dist/cli.js"))("built cli", () => {
     expect(ok.status).toBe(0);
     expect(readFileSync(good).subarray(0, 4).toString("latin1")).toBe("glTF");
   }, 60_000);
+
+  it("model kinds filters by word and suggests when none match (#210)", () => {
+    const all = spawnSync("node", ["dist/cli.js", "model", "kinds"]);
+    expect(all.status).toBe(0);
+    expect(all.stdout.toString()).toContain("house:");
+    const tree = spawnSync("node", ["dist/cli.js", "model", "kinds", "tree"]);
+    expect(tree.status).toBe(0);
+    expect(tree.stdout.toString()).toMatch(/tree: /);
+    expect(tree.stdout.toString()).not.toContain("house:");
+    const none = spawnSync("node", ["dist/cli.js", "model", "kinds", "saleboat"]);
+    expect(none.status).toBe(1);
+    expect(none.stdout.toString()).toMatch(/No kind matches "saleboat".*Did you mean .*sailboat/);
+  }, 30_000);
 
   it("prints version and exit codes", () => {
     expect(execFileSync("node", ["dist/cli.js", "--version"]).toString().trim()).toMatch(/^\d+\.\d+\.\d+/);
@@ -179,8 +199,14 @@ describe.skipIf(!existsSync("dist/cli.js"))("built cli", () => {
       [["inspect", dir, "--leak", "abc"], '--leak must be a number of 0 or more (got "abc")'],
       [["inspect", dir, "--nodes", "0"], '--nodes must be a whole number of 1 or more (got "0")'],
       [["play", dir, "--width", "abc"], '--width must be a whole number of 1 or more (got "abc")'],
+      [["play", dir, "--wait", "abc"], '--wait must be a whole number of 1 or more (got "abc")'],
+      [["play", dir, "--wait", "0"], '--wait must be a whole number of 1 or more (got "0")'],
       [["play", dir, "--width", ""], '--width must be a whole number of 1 or more (got "")'],
       [["play", dir, "--height", ""], '--height must be a whole number of 1 or more (got "")'],
+      [["play", dir, "--seed", "abc"], '--seed must be a whole number (got "abc")'],
+      [["play", dir, "--seed", "1.5"], '--seed must be a whole number (got "1.5")'],
+      [["play", dir, "--fixed-dt", "abc"], '--fixed-dt must be more than 0 and at most 1000 ms (got "abc")'],
+      [["play", dir, "--fixed-dt", "0"], '--fixed-dt must be more than 0 and at most 1000 ms (got "0")'],
       [["compare", dir, "--with", "previous", "--tolerance", "abc"], '--tolerance must be a number from 0 to 1 (got "abc")'],
       [["compare", dir, "--with", "previous", "--wait", "abc"], '--wait must be a number of 0 or more (got "abc")'],
       [["compare", dir, "--bisect", "r160..r188", "--tolerance", "2"], '--tolerance must be a number from 0 to 1 (got "2")'],
@@ -334,6 +360,91 @@ describe.skipIf(!existsSync("dist/cli.js"))("built cli", () => {
     expect(knownRule.status).toBe(0);
   });
 
+  it("explains an empty rules result and rejects an unknown category (#11)", () => {
+    const badCategory = spawnSync("node", ["dist/cli.js", "rules", "--category", "perf"]);
+    expect(badCategory.status).toBe(2);
+    expect(badCategory.stderr.toString()).toContain('threesmith: --category must be correctness, api, performance, lifecycle or color (got "perf")');
+
+    const noMatch = spawnSync("node", ["dist/cli.js", "rules", "nosuchrule"]);
+    expect(noMatch.status).toBe(1);
+    expect(noMatch.stdout.toString().trim()).toBe('no rule matches "nosuchrule" (threesmith rules lists all of them)');
+
+    const noMatchJson = spawnSync("node", ["dist/cli.js", "rules", "nosuchrule", "--json"]);
+    expect(noMatchJson.status).toBe(1);
+    expect(JSON.parse(noMatchJson.stdout.toString())).toEqual([]);
+
+    const help = spawnSync("node", ["dist/cli.js", "rules", "--help"]);
+    expect(help.status).toBe(0);
+    for (const category of ["correctness", "api", "performance", "lifecycle", "color"]) {
+      expect(help.stdout.toString()).toContain(category);
+    }
+
+    const valid = spawnSync("node", ["dist/cli.js", "rules", "--category", "performance"]);
+    expect(valid.status).toBe(0);
+  });
+
+  it("rejects an unknown --fail-on and a bad --min-score with exit code 2 (#10)", () => {
+    const dir = "examples/agent-mistakes";
+    for (const cmd of [["review", dir], ["ci", dir, "--no-scenarios"]]) {
+      const badFailOn = spawnSync("node", ["dist/cli.js", ...cmd, "--fail-on", "warning"]);
+      expect(badFailOn.status, cmd.join(" ")).toBe(2);
+      expect(badFailOn.stderr.toString()).toContain('threesmith: --fail-on must be error, warn, info or none (got "warning")');
+
+      for (const value of ["abc", "-1", "101", ""]) {
+        const badScore = spawnSync("node", ["dist/cli.js", ...cmd, "--min-score", value]);
+        expect(badScore.status, `${cmd.join(" ")} ${value}`).toBe(2);
+        expect(badScore.stderr.toString()).toContain(`threesmith: --min-score must be a number from 0 to 100 (got "${value}")`);
+      }
+    }
+    const warn = spawnSync("node", ["dist/cli.js", "review", dir, "--fail-on", "warn"]);
+    expect(warn.status).toBe(1);
+    const ciWarn = spawnSync("node", ["dist/cli.js", "ci", dir, "--no-scenarios", "--min-score", "90"]);
+    expect(ciWarn.status).toBe(1);
+  });
+
+  it("rejects an invalid lessons --limit and keeps valid limits working (#36)", () => {
+    for (const value of ["abc", "0", "-3", "1.5"]) {
+      const bad = spawnSync("node", ["dist/cli.js", "lessons", "dispose", "--limit", value]);
+      expect(bad.status, value).toBe(2);
+      expect(bad.stderr.toString(), value).toContain(`threesmith: --limit must be a whole number of 1 or more (got "${value}")`);
+    }
+    const badRule = spawnSync("node", ["dist/cli.js", "lessons", "--rule", "compute-face-normals", "--limit", "abc"]);
+    expect(badRule.status).toBe(2);
+    expect(badRule.stderr.toString()).toContain('threesmith: --limit must be a whole number of 1 or more (got "abc")');
+    const badError = spawnSync("node", ["dist/cli.js", "lessons", "--error", "WebGL: INVALID_OPERATION", "--limit", "0"]);
+    expect(badError.status).toBe(2);
+    expect(badError.stderr.toString()).toContain('threesmith: --limit must be a whole number of 1 or more (got "0")');
+
+    const one = spawnSync("node", ["dist/cli.js", "lessons", "dispose", "--limit", "1"]);
+    expect(one.status).toBe(0);
+    expect(one.stdout.toString()).toContain("memory/dispose:");
+    expect(one.stdout.toString()).not.toContain("memory/unmount-renderer:");
+  });
+
+  it("rejects an empty api, search or explain query with exit code 2 (#53)", () => {
+    for (const args of [["api", ""], ["api", " "], ["api", "THREE."]]) {
+      const bad = spawnSync("node", ["dist/cli.js", ...args]);
+      expect(bad.status, args.join("|")).toBe(2);
+      expect(bad.stderr.toString(), args.join("|")).toContain("threesmith: give a name to look up, e.g. Mesh or WebGLRenderer.setSize");
+    }
+    const searchEmpty = spawnSync("node", ["dist/cli.js", "search", ""]);
+    expect(searchEmpty.status).toBe(2);
+    expect(searchEmpty.stderr.toString()).toContain("threesmith: give part of a name to search for, e.g. box");
+
+    for (const args of [["explain", ""], ["explain", "   "]]) {
+      const bad = spawnSync("node", ["dist/cli.js", ...args]);
+      expect(bad.status, args.join("|")).toBe(2);
+      expect(bad.stderr.toString(), args.join("|")).toContain("threesmith: give the error text as an argument or on stdin");
+    }
+    const stdinEmpty = spawnSync("node", ["dist/cli.js", "explain"], { input: "  \n" });
+    expect(stdinEmpty.status).toBe(2);
+    expect(stdinEmpty.stderr.toString()).toContain("threesmith: give the error text as an argument or on stdin");
+
+    const api = spawnSync("node", ["dist/cli.js", "api", "Zzzzzzzzz", "--three", THREE_DIR]);
+    expect(api.status).toBe(1);
+    expect(api.stdout.toString()).toContain("`Zzzzzzzzz` is not exported");
+  });
+
   it("rejects invalid model lint budgets and accepts valid ones", () => {
     const robot = "examples/agent-mistakes/public/models/robot.glb";
     const cases: Array<[string, string]> = [
@@ -382,6 +493,18 @@ describe.skipIf(!existsSync("dist/cli.js"))("built cli", () => {
     const withWidth = spawnSync("node", ["dist/cli.js", "model", "view", robot, "--width", "40"]);
     expect(withWidth.status).toBe(0);
     expect(withWidth.stdout.toString()).not.toContain("NaN");
+  });
+
+  it("stops quietly when nobody reads its output, as in `model kinds | head -1` (#173)", async () => {
+    const child = spawn(process.execPath, ["dist/cli.js", "model", "kinds"], { stdio: ["ignore", "pipe", "pipe"] });
+    let stderr = "";
+    child.stderr.setEncoding("utf8").on("data", (d: string) => (stderr += d));
+    const closed = new Promise<number | null>((resolve) => child.once("close", resolve));
+    // The reader has gone away, as `head -1` does after its one line: its end of the pipe is closed.
+    child.stdout.destroy();
+    const code = await closed;
+    expect(stderr).toBe("");
+    expect(code).toBe(0);
   });
 });
 void join;

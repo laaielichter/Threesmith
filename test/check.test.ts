@@ -1,7 +1,8 @@
-import { cpSync, mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { findChromium } from "../src/check/browser.js";
+import { firefox, webkit } from "playwright-core";
+import { findChromium, launchOther } from "../src/check/browser.js";
 import { backendOf, check, formatCheck, parseSteps } from "../src/check/check.js";
 import { hasVulkan, webgpuItem } from "../src/doctor/doctor.js";
 import { project, THREE_DIR } from "./helpers.js";
@@ -157,6 +158,49 @@ renderer.setAnimationLoop`,
     expect(missing.issues.map((i) => i.kind)).toContain("step-failed");
     expect(missing.ok).toBe(false);
   }, 120_000);
+});
+
+describe.each([firefox, webkit].map((b) => [b.name() as "firefox" | "webkit", b] as const))("check in %s (skips when Playwright has not installed it)", (browser, type) => {
+  const missing = !existsSync(type.executablePath());
+
+  it.skipIf(missing)("passes a working scene, and keeps its baseline apart from the one of Chromium", async () => {
+    const opts = { target: page(scene("0x44aa88")), wait: 800, baseline: "home", browser };
+    const r = await check(opts);
+    expect(r.issues.filter((i) => i.severity === "error")).toEqual([]);
+    expect(r.stats.backend).toBe("webgl2");
+    expect(r.browser).toMatch(new RegExp(`^${browser} \\d`));
+    expect(formatCheck(r)).toContain(`browser ${r.browser}`);
+    expect(r.baseline?.status).toBe("created");
+    expect(existsSync(join(opts.target, ".threesmith", "baselines", browser, "home.png"))).toBe(true);
+    expect((await check(opts)).baseline?.status).toBe("match");
+  }, 120_000);
+
+  it.skipIf(missing)("explains a missing import map, and reports a missing file once and a streamed or cancelled one not at all", async () => {
+    const bare = project({ "index.html": `<!doctype html><script type="module">import 'three';</script>` });
+    const broken = await check({ target: bare, wait: 300, browser });
+    expect(broken.issues.find((i) => i.kind === "page-error")?.explanations?.map((e) => e.id)).toEqual(["bare-specifier"]);
+    const files = page(`import * as THREE from 'three';
+const loader = new THREE.FileLoader();
+loader.loadAsync('./missing.bin').catch(() => {});
+loader.loadAsync('./three/three.core.js');
+const cancel = new AbortController();
+fetch('./three/three.module.js?2', { signal: cancel.signal }).then((r) => { cancel.abort(); return r.text(); }).catch(() => {});`);
+    const failed = (await check({ target: files, wait: 800, browser })).issues.filter((i) => i.kind === "request-failed").map((i) => i.message.replace(/^https?:\/\/[^/]+/, ""));
+    expect(failed).toEqual(["/missing.bin -> HTTP 404"]);
+  }, 120_000);
+});
+
+describe("the browser option", () => {
+  it("refuses WebGPU outside Chromium, before a browser starts", async () => {
+    await expect(check({ target: page(""), browser: "firefox", webgpu: true })).rejects.toThrow(/webgpu works in Chromium only/);
+  });
+  it("says how to install a browser that is missing or cannot start", async () => {
+    const failing = (message: string) => ({ webkit: { launch: () => Promise.reject(new Error(message)) } }) as unknown as Parameters<typeof launchOther>[0];
+    const install = /npx playwright-core install --with-deps webkit$/;
+    await expect(launchOther(failing("browserType.launch: Executable doesn't exist at /x"), "webkit")).rejects.toThrow(install);
+    await expect(launchOther(failing("Host system is missing dependencies to run browsers."), "webkit")).rejects.toThrow(install);
+    await expect(launchOther(failing("Timeout 30000ms exceeded"), "webkit")).rejects.toThrow(/^Timeout/);
+  });
 });
 
 describe("backend naming", () => {

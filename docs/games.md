@@ -21,6 +21,8 @@ is the reaction, also in a scene that moves by itself.
 | sound | none | one, 0 ms after the input |
 | claims | both fail | both pass |
 
+- The input is a key, the mouse, a finger (`{"type":"swipe","from":[60,300],"to":[260,300]}`) or a gamepad
+  (`{"type":"gamepad","buttons":["A"]}`): [all touch and gamepad steps](cli.md#touch-and-gamepad).
 - `steps` bring the page to where the input matters (a menu, a jump first). `watch` is how long to look after it.
 - Claims: `response <= 100ms`, `peak >= 2%`, `settles <= 600ms`, `sound`, `shake`, `flash`, each with `not`.
 - `.threesmith/feel.png` shows the frame before, the first change, the peak, the way back and the end.

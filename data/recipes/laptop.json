@@ -1,0 +1,191 @@
+{
+ "version": 1,
+ "name": "laptop",
+ "archetype": "prop.laptop",
+ "description": "An open laptop facing +Z: a thin metal base with a keyboard and touchpad, and a screen lid that opens about the hinge at the back edge. Width is along x; the lid opens from flat closed (0) through upright (90) to lying back (180).",
+ "params": [
+  {
+   "name": "width",
+   "type": "number",
+   "default": 0.33,
+   "min": 0.25,
+   "max": 0.45,
+   "description": "Width of the laptop in metres (a 13-inch laptop is about 0.30)."
+  },
+  {
+   "name": "openAngle",
+   "type": "number",
+   "default": 105,
+   "min": 0,
+   "max": 150,
+   "description": "Lid angle in degrees: 0 is closed, 90 is upright, 180 is flat behind the base."
+  }
+ ],
+ "materials": {
+  "laptop_metal": {
+   "color": [
+    0.62,
+    0.64,
+    0.67
+   ],
+   "metallic": 0.75,
+   "roughness": 0.32
+  },
+  "laptop_dark": {
+   "color": [
+    0.1,
+    0.1,
+    0.11
+   ],
+   "metallic": 0.2,
+   "roughness": 0.6
+  },
+  "laptop_screen": {
+   "color": [
+    0.08,
+    0.16,
+    0.28
+   ],
+   "metallic": 0.0,
+   "roughness": 0.18
+  },
+  "laptop_keys": {
+   "color": [
+    0.16,
+    0.17,
+    0.19
+   ],
+   "metallic": 0.1,
+   "roughness": 0.7
+  }
+ },
+ "nodes": [
+  {
+   "name": "Base",
+   "material": "laptop_metal",
+   "vars": {
+    "W": "$width",
+    "D": "0.72 * $width",
+    "T": "0.016",
+    "LH": "0.62 * $width",
+    "kd": "0.36 * $width",
+    "kw": "0.82 * $width",
+    "torch": "0.24 * $width"
+   },
+   "children": [
+    {
+     "name": "Chassis",
+     "shape": "box",
+     "size": [
+      "$W",
+      "$T",
+      "$D"
+     ],
+     "bevel": 0.003,
+     "at": [
+      0,
+      "$T / 2",
+      0
+     ]
+    },
+    {
+     "name": "Keyboard",
+     "shape": "box",
+     "material": "laptop_keys",
+     "size": [
+      "$kw",
+      0.002,
+      "$kd"
+     ],
+     "bevel": 0.0005,
+     "at": [
+      0,
+      "$T + 0.001",
+      "-$D / 2 + 0.03 + $kd / 2"
+     ]
+    },
+    {
+     "name": "Touchpad",
+     "shape": "box",
+     "material": "laptop_dark",
+     "size": [
+      "$torch",
+      0.0015,
+      "$torch * 0.62"
+     ],
+     "at": [
+      0,
+      "$T + 0.0008",
+      "$D / 2 - 0.04 - $torch * 0.31"
+     ]
+    },
+    {
+     "name": "Hinge",
+     "shape": "cylinder",
+     "material": "laptop_dark",
+     "radius": 0.008,
+     "height": "$W * 0.86",
+     "axis": "x",
+     "segments": 16,
+     "at": [
+      0,
+      "$T",
+      "-$D / 2"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Lid",
+   "material": "laptop_metal",
+   "vars": {
+    "W": "$width",
+    "D": "0.72 * $width",
+    "T": "0.016",
+    "LH": "0.62 * $width"
+   },
+   "at": [
+    0,
+    "$T",
+    "-$D / 2"
+   ],
+   "rotate": [
+    "90 - $openAngle",
+    0,
+    0
+   ],
+   "children": [
+    {
+     "name": "Cover",
+     "shape": "box",
+     "size": [
+      "$W * 0.9",
+      "$LH",
+      0.007
+     ],
+     "bevel": 0.002,
+     "at": [
+      0,
+      "$LH / 2",
+      0
+     ]
+    },
+    {
+     "name": "Screen",
+     "shape": "box",
+     "material": "laptop_screen",
+     "size": [
+      "$W * 0.84",
+      "$LH * 0.86",
+      0.0015
+     ],
+     "at": [
+      0,
+      "$LH / 2",
+      0.0038
+     ]
+    }
+   ]
+  }
+ ]
+}

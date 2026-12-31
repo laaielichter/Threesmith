@@ -1106,5 +1106,61 @@
    "Human proportions make it a man in armour: a golem is wider than tall in the chest, with a small head.",
    "Floating blocks: every block must overlap its neighbour at the joints."
   ]
+ },
+ {
+  "id": "creature.quadruped.giraffe",
+  "name": "giraffe",
+  "description": "A giraffe: a short four-legged body with a very long neck, a small head with ossicones and a tufted tail, covered in darker patches.",
+  "aliases": [
+   "giraffe",
+   "giraffes"
+  ],
+  "extends": "creature.quadruped",
+  "hints": [
+   "long neck",
+   "ossicones",
+   "spots",
+   "patches",
+   "savanna"
+  ],
+  "parts": [
+   {
+    "name": "Neck",
+    "role": "neck",
+    "required": true,
+    "count": [
+     1,
+     1
+    ],
+    "aliases": [
+     "neck",
+     "nek",
+     "hals"
+    ],
+    "note": "The long neck from the shoulders up to the head."
+   }
+  ],
+  "scale": {
+   "length": [
+    3.0,
+    5.0
+   ],
+   "width": [
+    0.8,
+    2.0
+   ],
+   "height": [
+    3.5,
+    6.5
+   ],
+   "source": "general knowledge: adult giraffe range, calves to large bulls, not a standard",
+   "confidence": "C"
+  },
+  "conventions": [
+   "A giraffe is tallest along y, with the neck rising forward (+Z) to the head and the tail behind (-Z)."
+  ],
+  "pitfalls": [
+   "A short neck makes a giraffe look like a horse; the neck is about half its height."
+  ]
  }
 ]

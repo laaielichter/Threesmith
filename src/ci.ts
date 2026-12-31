@@ -54,9 +54,15 @@ export interface CiResult {
 const RANK: Record<Severity, number> = { error: 0, warn: 1, info: 2 };
 
 export async function ci(opts: CiOptions): Promise<CiResult> {
+  const failOn = opts.failOn ?? "error";
+  if (failOn !== "none" && !(failOn in RANK)) {
+    throw new Error(`--fail-on must be error, warn, info or none (got "${failOn}")`);
+  }
+  if (opts.minScore !== undefined && (!Number.isFinite(opts.minScore) || opts.minScore < 0 || opts.minScore > 100)) {
+    throw new Error(`--min-score must be a number from 0 to 100 (got "${opts.minScore}")`);
+  }
   const r = review({ path: opts.path, ...(opts.three ? { three: opts.three } : {}), ...(opts.disable ? { disable: opts.disable } : {}) });
   const reasons: string[] = [];
-  const failOn = opts.failOn ?? "error";
   if (failOn !== "none" && r.findings.some((f) => RANK[f.severity] <= RANK[failOn])) {
     reasons.push(`review has ${failOn === "error" ? "errors" : `findings at ${failOn} or worse`}`);
   }

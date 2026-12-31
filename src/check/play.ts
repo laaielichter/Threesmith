@@ -6,6 +6,7 @@ import { INSPECT_INIT } from "./inspect.js";
 import { openPage, type OpenedPage, type PageOptions } from "./page.js";
 import { RUN_INIT } from "./runtime.js";
 import { settle } from "./clock.js";
+import { inputNeeds } from "./input.js";
 import { runStep, stepLabel, waitFrames, type PlayStep } from "./steps.js";
 import { formatIssues, safeName } from "./util.js";
 import { RAYCAST_INIT, formatRaycast, readRaycast, sweepRaycast, type RaycastReport } from "./raycast.js";
@@ -242,9 +243,13 @@ interface PageState {
   claims: { held: Sample | null; failed: Sample | null; value?: { v?: unknown; e?: string }; min: number | null; max: number | null }[];
 }
 
-/** Opens a page with the play runtime (INIT, inspect hook, __threesmith) installed. Shared by play, perf and leaks. */
-export async function openRunPage(opts: PageOptions): Promise<OpenedPage> {
-  return openPage({ ...opts, init: [INIT, INSPECT_INIT, RUN_INIT] });
+/**
+ * Opens a page with the play runtime (INIT, inspect hook, __threesmith) installed. Shared by play, perf and leaks.
+ * `steps` are all steps the run will take: a page asks for a touch screen or a gamepad while it loads.
+ */
+export async function openRunPage(opts: PageOptions & { steps?: PlayStep[] }): Promise<OpenedPage> {
+  const needs = inputNeeds(opts.steps ?? []);
+  return openPage({ ...opts, ...(needs.touch ? { device: { ...opts.device, hasTouch: true } } : {}), init: [INIT, INSPECT_INIT, RUN_INIT, ...needs.init] });
 }
 
 export interface StepRunOptions {

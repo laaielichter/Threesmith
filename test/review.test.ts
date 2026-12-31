@@ -102,6 +102,32 @@ describe("review", () => {
     expect(ids(r)).toContain("types-mismatch");
   });
 
+  it("reports a single number on the set line with a fix for the affected transform", () => {
+    const code = "import * as THREE from 'three';\nconst mesh = new THREE.Mesh();\nmesh.scale\n  .set(-0.5);\nmesh.position.set(1);\n";
+    const hits = reviewFiles({ "a.js": code }).findings.filter((f) => f.rule === "scale-set-one-number");
+    expect(hits.map((f) => f.line)).toEqual([4, 5]);
+    expect(hits[0]!.fix).toContain("scale.setScalar( -0.5 )");
+    expect(hits[1]!.fix).toContain("position.set( 1, 0, 0 )");
+  });
+
+  it("flags small literals and unconverted Math.PI only in the PerspectiveCamera field of view", () => {
+    const lines = [
+      "import { PerspectiveCamera, MathUtils } from 'three';",
+      "new PerspectiveCamera(1.2, aspect);",
+      "new PerspectiveCamera(Math.min(angle, Math.PI / 2), aspect);",
+      "new PerspectiveCamera(4, Math.PI, 0.1, 100);",
+      "new PerspectiveCamera(angle * 180 / Math.PI, aspect);",
+      "new PerspectiveCamera(MathUtils.radToDeg(Math.PI / 3), aspect);",
+      "new PerspectiveCamera(2 * zoom, aspect);",
+      "new PerspectiveCamera();",
+    ];
+    const r = reviewFiles({ "a.js": lines.join("\n") });
+    const hits = r.findings.filter((f) => f.rule === "camera-fov-radians");
+    expect(hits.map((f) => f.line)).toEqual([2, 3]);
+    expect(hits[0]!.message).toContain("degrees");
+    expect(hits[0]!.fix).toContain("radToDeg");
+  });
+
   it("reports degrees passed to rotateX/Y/Z on objects and geometries", () => {
     const T = "import * as THREE from 'three';\n";
     const lines = [
@@ -136,6 +162,11 @@ describe("review", () => {
     expect(ids(reviewFiles({ "a.js": `${T}${quiet}\n` }))).not.toContain("rotation-degrees");
   });
 
+  it("reports a multiline array argument on the lookAt call line", () => {
+    const code = "import * as THREE from 'three';\nconst camera = new THREE.PerspectiveCamera();\ncamera.lookAt(\n  [1, 2, 3],\n);\n";
+    expect(reviewFiles({ "a.js": code }).findings).toMatchObject([{ rule: "lookat-array", line: 3 }]);
+  });
+
   it("resize-no-renderer-size stays quiet for a helper setSize, a composer, R3F and a camera-only helper", () => {
     const T = "import * as THREE from 'three';\nconst renderer = new THREE.WebGLRenderer();\n";
     const cam = "const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);\n";
@@ -166,6 +197,45 @@ describe("rules: each fires and has a quiet twin", () => {
     const known = new Set(RULES.map((r) => r.id));
     expect(known.size).toBe(RULES.length);
     for (const c of CASES) expect(known, c.id).toContain(c.id);
+  });
+});
+
+describe("position-set-vector", () => {
+  it("points to the set call and suggests copying the actual argument", () => {
+    const src = [
+      "import * as THREE from 'three';",
+      "const target = new THREE.Vector3(1, 2, 3);",
+      "const offset = target.clone();",
+      "mesh.position.set(target);",
+      "mesh.position",
+      "  .set(offset);",
+      "mesh.position.set(other.position);",
+      "mesh.position.set(parent.child.scale);",
+    ].join("\n");
+    const hits = reviewFiles({ "main.js": src }).findings;
+    expect(hits.map((f) => f.line)).toEqual([4, 6, 7, 8]);
+    expect(hits.map((f) => f.fix)).toEqual(["target", "offset", "other.position", "parent.child.scale"].map((arg) => `.position.copy(${arg});`));
+  });
+
+  it("ignores scalars, spreads, unrelated calls and examples in text", () => {
+    const src = [
+      "import * as THREE from 'three';",
+      "let value = new THREE.Vector3();",
+      "mesh.scale.set(value);",
+      "mesh.position.set(value, 0, 0);",
+      "mesh.position.set(...other.position);",
+      "mesh.position.set(other.position.x);",
+      "const x = value.clone().x;",
+      "mesh.position.set(x);",
+      "const size = new THREE.Vector3().length();",
+      "mesh.position.set(size);",
+      "mesh.position.set(unknown);",
+      "value = 1;",
+      "mesh.position.set(value);",
+      "// mesh.position.set(other.position);",
+      "const example = 'mesh.position.set(other.scale)';",
+    ].join("\n");
+    expect(ids(reviewFiles({ "main.js": src }))).not.toContain("position-set-vector");
   });
 });
 
@@ -516,7 +586,11 @@ describe("no false alarms on three's own addons", () => {
     const r = review({ path: "node_modules/three/examples/jsm" });
     expect(r.threeFiles).toBeGreaterThan(100);
     expect(r.findings.filter((f) => f.rule === "unknown-symbol")).toEqual([]);
+    expect(r.findings.filter((f) => f.rule === "lookat-array")).toEqual([]);
     expect(r.findings.filter((f) => f.rule === "color-components-255")).toEqual([]);
+    expect(r.findings.filter((f) => f.rule === "scale-set-one-number")).toEqual([]);
+    expect(r.findings.filter((f) => f.rule === "position-set-vector")).toEqual([]);
+    expect(r.findings.filter((f) => f.rule === "camera-fov-radians")).toEqual([]);
   });
 });
 

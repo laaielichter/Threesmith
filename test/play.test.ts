@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { findChromium } from "../src/check/browser.js";
 import { claimSubject, formatPlay, parseClaim, play } from "../src/check/play.js";
-import { parsePlaySteps } from "../src/check/steps.js";
+import { keyError, parsePlaySteps, suggestKey } from "../src/check/steps.js";
 import { gamePage } from "./run-helpers.js";
 
 const have = !!findChromium();
@@ -23,6 +23,18 @@ describe("claims and steps parsing", () => {
     expect(claimSubject("a.b(x => x > 1)")).toBeUndefined();
     expect(claimSubject("a > 1 && b < 2")).toBeUndefined();
     expect(claimSubject("ok")).toBeUndefined();
+  });
+
+  it("suggests the browser name for a mistaken key", () => {
+    expect(suggestKey("up")).toBe("ArrowUp");
+    expect(suggestKey("spacebar")).toBe("Space");
+    expect(suggestKey("esc")).toBe("Escape");
+    expect(suggestKey("ctrl")).toBe("Control");
+    expect(suggestKey("ArrowUp")).toBe("ArrowUp");
+    const err = keyError("up");
+    expect(err.message).toContain('Did you mean "ArrowUp"?');
+    expect(err.message).toContain("Space");
+    expect(err.message).toContain("Enter");
   });
 
   it("checks the new step types", () => {

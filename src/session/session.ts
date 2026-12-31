@@ -10,6 +10,7 @@ import { decodePng } from "../check/png.js";
 import { serveStatic, type StaticServer } from "../check/server.js";
 import type { Step } from "../check/check.js";
 import { explain } from "../explain/explain.js";
+import { VALUES_INIT } from "../tune/values.js";
 
 /**
  * A page that stays open between tool calls: load the scene once (a big world, a level reached after a menu) and then
@@ -176,6 +177,7 @@ export async function startSession(opts: SessionOptions, name = "main"): Promise
   await page.addInitScript(INSPECT_INIT);
   await page.addInitScript(RUN_INIT);
   await page.addInitScript(HELPERS);
+  await page.addInitScript(VALUES_INIT);
   sessions.set(name, s);
   try {
     await page.goto(url, { waitUntil: "load", timeout: 30_000 });
@@ -184,6 +186,7 @@ export async function startSession(opts: SessionOptions, name = "main"): Promise
     throw new Error(`Could not open ${url}: ${(e as Error).message.split("\n")[0]}`);
   }
   await page.waitForTimeout(opts.wait ?? 1500);
+  await page.evaluate("window.__tsValues.remember()");
   touch(s);
   const info = await sceneInfo(page);
   return { name, url, threeRevision: info.rev, canvases: info.canvases, frames: info.frames, objects: info.objects, errors: drain(s), replaced };
@@ -228,6 +231,7 @@ async function attachSession(pw: Awaited<ReturnType<typeof loadPlaywright>>, opt
   await ctx.addInitScript(INSPECT_INIT);
   await ctx.addInitScript(RUN_INIT);
   await ctx.addInitScript(HELPERS);
+  await ctx.addInitScript(VALUES_INIT);
   const match = opts.match ?? opts.target;
   let page = ctx.pages().find((p) => p.url().includes(match));
   const opened = !page;
@@ -250,6 +254,7 @@ async function attachSession(pw: Awaited<ReturnType<typeof loadPlaywright>>, opt
   }
   s.url = page.url();
   await page.waitForTimeout(opts.wait ?? 1500);
+  await page.evaluate("window.__tsValues.remember()");
   touch(s);
   const info = await sceneInfo(page);
   return { name, url: s.url, threeRevision: info.rev, canvases: info.canvases, frames: info.frames, objects: info.objects, errors: drain(s), replaced, attached: true, reloaded: !opened };
@@ -276,6 +281,11 @@ export function listSessions(): { name: string; url: string; minutes: number; at
 /** The folder of a live page (undefined for a dev server URL), or throws when there is no such page. */
 export function sessionFolder(name = "main"): string | undefined {
   return get(name).folder;
+}
+
+/** What a script of Threesmith's own gives in a live page, as it is (op eval shortens and rounds). */
+export async function evalIn(name: string, js: string): Promise<unknown> {
+  return get(name).page.evaluate(js);
 }
 
 function get(name: string): Session {
@@ -427,6 +437,7 @@ export async function pageOp(op: PageOp, name = "main"): Promise<PageAnswer> {
     case "reload": {
       await page.reload({ waitUntil: "load", timeout: 30_000 });
       await page.waitForTimeout(op.wait ?? 1500);
+      await page.evaluate("window.__tsValues.remember()");
       text = "reloaded (the page state starts over; edited files are loaded)";
       break;
     }

@@ -6,6 +6,7 @@ import { z } from "zod";
 import { breathe, withSignal } from "../abort.js";
 import { levenshtein } from "../api/lookup.js";
 import { formatSearch, lookup, search } from "../api/lookup.js";
+import { BROWSERS } from "../check/browser.js";
 import { check, formatCheck, parseSteps } from "../check/check.js";
 import { formatScene } from "../check/inspect.js";
 import { explain, formatExplanations } from "../explain/explain.js";
@@ -27,7 +28,7 @@ import { formatOptimize, formatValidation, optimizeGltf, validateGltf } from "..
 import { collect } from "../review/source.js";
 import { formatJournal, formatUndo, readJournal, undoJournal, writeFiles } from "../project/journal.js";
 import { checkTypes, formatTypes } from "../types/types.js";
-import { formatErrors, listSessions, pageOp, startSession, stopSession, type PageOp } from "../session/session.js";
+import { formatErrors, listSessions, pageOp, sessionFolder, startSession, stopSession, type PageOp } from "../session/session.js";
 import { LESSON_TOPICS } from "../lessons/types.js";
 import { findLesson, lessonsForError, lessonsForRule, searchLessons, suggestLessonIds, type LessonHit } from "../lessons/search.js";
 import { formatLesson, formatLessonList } from "../lessons/format.js";
@@ -77,7 +78,7 @@ import { capture, formatCapture } from "../check/capture.js";
 import { formatModelCode, modelCode } from "../model/code.js";
 import { publicDirOf } from "../scan/assets.js";
 import { fileAnimations, formatFileAnimations, formatMixers, formatSweep, mixers, playClip, sweep } from "../check/animation.js";
-import { clearTweaks, formatSave, formatSet, formatTweaks, planSave, projectOf, tuneReset, tuneSet, tweaksOf } from "../tune/tune.js";
+import { formatRead, formatSave, formatSet, formatTweaks, planSave, projectOf, tuneRead, tuneReset, tuneSet, tweaksOf, tweaksSaved } from "../tune/tune.js";
 import { formatOutline, live, outline } from "../tsl/tsl.js";
 import { formatLook, look } from "../check/look.js";
 import { AUTO_CHECKS, CLAIM_SHAPES, formatLayout, layout, LayoutSpecError, parseLayoutSpec, type LayoutRule, type LayoutSpec } from "../check/layout.js";
@@ -92,6 +93,7 @@ import { doctorPrompt, fillSkill, loadSkills } from "./prompts.js";
 import { compileShaders, formatShaders, shaderData } from "../check/shaders.js";
 import { splitBudget } from "../check/load.js";
 import { formatTrace, trace } from "../check/trace.js";
+import { formatIdle, idle } from "../check/idle.js";
 
 export type { Tier } from "./instructions.js";
 
@@ -252,6 +254,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
     },
     async ({ query, inherited, full, path, three }) =>
       guard(() => {
+        if (!query.trim().replace(/^THREE\./, "").trim()) return text("give a name to look up, e.g. Mesh or WebGLRenderer.setSize", true);
         const r = lookup(indexFor(where(path), three), query, { ...(inherited ? { inherited } : {}), ...(full || tier === "full" ? { full: full ?? false } : {}) });
         if (r.found) return text(r.text);
         recordApiMiss(query, r.suggestions ?? []);
@@ -270,6 +273,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
     },
     async ({ query, members, limit, path, three }) =>
       guard(() => {
+        if (!query.trim()) return text("give part of a name to search for, e.g. box", true);
         const index = indexFor(where(path), three);
         return text(formatSearch(index, search(index, query, { ...(members ? { members } : {}), limit: limit ?? (tier === "short" ? 10 : 25) })));
       }),
@@ -692,6 +696,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
         update_baseline: z.boolean().optional(),
         tolerance: z.number().min(0).max(1).optional(),
         webgpu: z.boolean().optional(),
+        browser: z.enum(BROWSERS).optional().describe("open the page in this browser (default chromium); webkit is the engine of Safari. Each browser has its own baselines"),
         inspect: z.boolean().optional().describe("Also read the live scene graph and say why objects are not visible (done anyway when the frame is blank)."),
         steps: stepSchema,
         ignore: z.array(z.string()).optional().describe("console messages containing this text are ignored"),
@@ -722,6 +727,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
           ...(a.update_baseline ? { updateBaseline: true } : {}),
           ...(a.tolerance !== undefined ? { tolerance: a.tolerance } : {}),
           ...(a.webgpu ? { webgpu: true } : {}),
+          ...(a.browser ? { browser: a.browser } : {}),
           ...(a.inspect ? { inspect: true } : {}),
           ...(a.steps ? { steps: parseSteps(JSON.stringify(a.steps)) } : {}),
           ...(a.ignore ? { ignore: a.ignore } : {}),
@@ -776,7 +782,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
     .array(z.record(z.string(), z.unknown()))
     .optional()
     .describe(
-      'Steps in order: {"type":"click","selector":"#start"} or {x,y}, {"type":"press","key":"Space"}, {"type":"hold","key":"ArrowRight","ms":300}, {"type":"drag","from":[x,y],"to":[x,y]}, {"type":"wheel","deltaY":200}, {"type":"wait","ms":500}, {"type":"wait-for","selector":"canvas"}, {"type":"frames","n":10}, {"type":"eval","js":"app.start()"}, {"type":"until","js":"$(\'ball\').position.y < 0","timeout":5000}.',
+      'Steps in order: {"type":"click","selector":"#start"} or {x,y}, {"type":"press","key":"Space"}, {"type":"hold","key":"ArrowRight","ms":300}, {"type":"drag","from":[x,y],"to":[x,y]}, {"type":"wheel","deltaY":200}, {"type":"tap","x":200,"y":300} or {selector}, {"type":"swipe","from":[x,y],"to":[x,y],"ms":200}, {"type":"pinch","x":200,"y":300,"from":200,"to":80} (pixels between two fingers), {"type":"gamepad","buttons":["A"],"left":[1,0],"ms":500}, {"type":"wait","ms":500}, {"type":"wait-for","selector":"canvas"}, {"type":"frames","n":10}, {"type":"eval","js":"app.start()"}, {"type":"until","js":"$(\'ball\').position.y < 0","timeout":5000}.',
     );
   const pageOpts = (a: { target: string; entry?: string | undefined; root?: string | undefined; width?: number | undefined; height?: number | undefined; webgpu?: boolean | undefined; ignore?: string[] | undefined }): PageOptions => ({
     target: /^https?:/.test(a.target) ? a.target : where(a.target),
@@ -811,7 +817,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
     {
       title: "Run steps and watch the scene",
       description:
-        "Prove that a change does what it should. Open the page headless, run steps (click, press, hold, drag, wheel, wait, frames, eval, until) and read `watch` expressions in the live scene after every frame and step, with `scene`, `camera`, `renderer`, `info` (renderer.info), `$('name')` and `$$('Type')` in scope (window globals such as `app` work too). `expect` claims are judged at the end, at any moment or at every frame, each pass or fail with its value, time, frame and step. Watched values come back only where they changed. Also page and console errors with explanations, and a screenshot. `sweep: [30, 60, 120]` runs it at each frame rate and names every watched value that depends on it (movement per frame instead of per second: twice as fast on a 120 Hz screen). When it passes, keep it with three_scenario op save.",
+        "Prove that a change does what it should. Open the page headless, run steps (click, press, hold, drag, wheel, tap, swipe, pinch, gamepad, wait, frames, eval, until) and read `watch` expressions in the live scene after every frame and step, with `scene`, `camera`, `renderer`, `info` (renderer.info), `$('name')` and `$$('Type')` in scope (window globals such as `app` work too). `expect` claims are judged at the end, at any moment or at every frame, each pass or fail with its value, time, frame and step. Watched values come back only where they changed. Also page and console errors with explanations, and a screenshot. `sweep: [30, 60, 120]` runs it at each frame rate and names every watched value that depends on it (movement per frame instead of per second: twice as fast on a 120 Hz screen). When it passes, keep it with three_scenario op save.",
       inputSchema: {
         ...pageParams,
         wait: z.number().int().min(0).max(30000).optional().describe("ms to let the scene run before the first step (default 1000)"),
@@ -856,7 +862,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
         "Measure what one input does to the picture (a jump, a shot, a pickup, a button). The page runs twice on the deterministic clock with the same seed, with the input and without it, so every pixel that differs is caused by it, whatever else moves. Returns the ms until something is seen, the share of the picture it changes at its peak and where, when the picture is back to what it would have been (or what lasts), camera shake, flash, the sounds it starts, the objects it added, moved or removed, and a contact sheet. Verdicts: nothing visible, late (over 100 ms), easy to miss, a hard full-screen flash, a camera that does not come back. `expect` claims: \"response <= 100ms\", \"peak >= 2%\", \"settles <= 600ms\", \"flash <= 40\", \"sound\", \"not shake\". Use it after you add or tune feedback, and when a control seems dead.",
       inputSchema: {
         ...pageParams,
-        input: z.record(z.string(), z.unknown()).describe('the one input: {"type":"press","key":"Space"}, {"type":"click","x":400,"y":300}, {"type":"hold","key":"KeyW","ms":300}, a drag, a wheel, or {"type":"eval","js":"game.hit()"}'),
+        input: z.record(z.string(), z.unknown()).describe('the one input: {"type":"press","key":"Space"}, {"type":"click","x":400,"y":300}, {"type":"hold","key":"KeyW","ms":300}, a drag, a wheel, a tap, a swipe, a pinch, {"type":"gamepad","buttons":["A"]}, or {"type":"eval","js":"game.hit()"}'),
         steps: playStep,
         wait: z.number().int().min(0).max(30000).optional().describe("ms before the steps (default 1000)"),
         watch_ms: z.number().int().min(100).max(5000).optional().describe("how long to watch after the input (default 1500)"),
@@ -1140,6 +1146,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
         name: z.string().optional().describe("name of the measurement for the comparison (default: the entry file)"),
         save: z.boolean().optional().describe("keep this run for the next comparison (default true)"),
         load: z.boolean().optional().describe("also measure the load: ms to the first non-blank frame, waits on shader compiles, long tasks, bytes per asset type (model, texture, script, wasm)"),
+        idle: z.boolean().optional().describe("instead of measuring: leave the page alone and compare every frame it draws; a page that keeps drawing the same picture (it drains a phone) gets a finding with the numbers, and so does one whose timers or drawing go on in a hidden tab"),
         trace: z.boolean().optional().describe("instead of measuring: the draw calls of one frame in order (three object, material, program, triangles, target, GL state set before it), with hints: same geometry + material (instance), one material on many geometries (merge), program ping-pong, redundant state calls"),
         trace_offset: z.number().int().min(0).optional().describe("trace: first draw to list (default 0)"),
         trace_limit: z.number().int().min(1).max(200).optional().describe(`trace: draws to list (default ${TRACE_LIMIT.short}, ${TRACE_LIMIT.full} on the full tier)`),
@@ -1148,6 +1155,10 @@ export function createServer(options: ServerOptions = {}): McpServer {
     },
     async (a) =>
       guard(async () => {
+        if (a.idle) {
+          const i = await idle({ ...pageOpts(a), ...(a.wait !== undefined ? { wait: a.wait } : {}), ...(a.steps ? { steps: parsePlaySteps(a.steps) } : {}), ...(a.seconds ? { seconds: a.seconds } : {}) });
+          return text(formatIdle(i), !i.ok);
+        }
         if (a.trace) {
           const t = await trace({ ...pageOpts(a), ...(a.wait !== undefined ? { wait: a.wait } : {}), ...(a.steps ? { steps: parsePlaySteps(a.steps) } : {}), ...(a.trace_offset !== undefined ? { offset: a.trace_offset } : {}), limit: a.trace_limit ?? TRACE_LIMIT[tier] });
           return text(formatTrace(t), !t.ok);
@@ -1203,12 +1214,13 @@ export function createServer(options: ServerOptions = {}): McpServer {
   tool(
     "three_compare",
     {
-      title: "Run the page on two three.js releases and compare",
+      title: "Run the page on two three.js releases, or with WebGL and WebGPU, and compare",
       description:
-        "Run the same page headless on two three.js releases (the installed one and `with`: r186, 0.186.1, next, previous, latest, or a folder with a three package; fetched once from npm into $THREESMITH_HOME/three, node_modules is not changed) with the deterministic clock, and compare by meaning: new and gone console errors and warnings, objects lost, hidden or resized, renderer.info, and the pixels with the luminance per object on screen. Each change carries the migration entry that explains it; one that no entry explains is flagged as a probable regression. `bisect` (\"r160..r188\", or a comma list of releases or folders) halves over the releases to the first one where the page changes (until: break counts only new errors and lost objects; `expect` claims as in three_play: the first release where a claim fails). Needs a page that loads three through an import map, node_modules/three, a CDN three@x URL or a copied build file, not a bundle.",
+        "Run the same page headless on two three.js releases (the installed one and `with`; fetched once from npm into $THREESMITH_HOME/three, node_modules is not changed) with the deterministic clock, and compare by meaning: new and gone console errors and warnings, objects lost, hidden or resized, renderer.info, and the pixels with the luminance per object on screen. Each change carries the migration entry that explains it; one that no entry explains is flagged as a probable regression. `renderer: webgpu` instead of `with` runs one release with WebGLRenderer and with WebGPURenderer (what WebGPU does not support comes with file:line, and a fallback to WebGL 2 is named). `bisect` (\"r160..r188\", or a comma list of releases or folders) halves over the releases to the first one where the page changes (until: break counts only new errors and lost objects; `expect`: where a claim fails). Needs a page that loads three through an import map, node_modules/three, a CDN three@x URL or a copied build file, not a bundle.",
       inputSchema: {
         ...pageParams,
-        with: z.string().optional().describe("the release to compare with: r186, 0.186.1, next, previous, latest, or a folder with a three package (needed without bisect)"),
+        with: z.string().optional().describe("the release to compare with: r186, 0.186.1, next, previous, latest, or a folder with a three package (needed without renderer and bisect)"),
+        renderer: z.enum(["webgpu"]).optional().describe("instead of with: compare WebGLRenderer with WebGPURenderer on the base release (r172 or later)"),
         bisect: z.string().optional().describe("a range, r160..r188, or a comma list of releases or folders: the first release where the page changes, breaks, or a claim fails"),
         until: z.enum(["change", "break"]).optional().describe("with bisect: what counts as bad without expect (default change)"),
         expect: z.array(z.string()).optional().describe("with bisect: claims as in three_play (\"window.x === 1 @ end\"); bad = a claim fails"),
@@ -1233,13 +1245,15 @@ export function createServer(options: ServerOptions = {}): McpServer {
           ...(a.tolerance !== undefined ? { tolerance: a.tolerance } : {}),
         };
         if (a.bisect) {
+          if (a.renderer) throw new Error("bisect looks for a release: use it without renderer");
           const b = await bisect({ ...shared, range: a.bisect.split(",").map((x) => (x.includes("..") ? x : spec(x.trim()))).join(","), ...(a.until ? { until: a.until } : {}), ...(a.expect?.length ? { expect: a.expect } : {}) });
           return text(formatBisect(b), !b.ok);
         }
-        if (!a.with) throw new Error("three_compare needs `with` (the release to compare with), or `bisect` (a range)");
+        if (!a.with && !a.renderer) throw new Error("three_compare needs `with` (the release to compare with), `renderer` (webgpu), or `bisect` (a range)");
         const r = await compare({
           ...pageOpts(a),
-          with: spec(a.with),
+          ...(a.with ? { with: spec(a.with) } : {}),
+          ...(a.renderer ? { renderer: a.renderer } : {}),
           ...(a.base ? { base: spec(a.base) } : {}),
           ...(a.wait !== undefined ? { wait: a.wait } : {}),
           ...(a.steps ? { steps: parsePlaySteps(a.steps) } : {}),
@@ -1667,14 +1681,14 @@ export function createServer(options: ServerOptions = {}): McpServer {
     {
       title: "Tune values in the live page, then write them into the code",
       description:
-        "Change values in the page three_session keeps running and see the result at once, without a reload, then keep them in the code. op set: object (a name from .name, or camera, renderer, scene, fog), prop (intensity, color, position, rotation, scale, fov, toneMappingExposure, material.roughness, material.color, ...), value (a number, true/false, a colour '#ff8800' or 0xff8800, or [x, y, z]); the camera's projection and the material are updated for you. op list shows the tweaks, op reset puts the old values back. op save finds where each value is set in the source (an assignment, a set() call, a constructor argument such as DirectionalLight(color, intensity) or PerspectiveCamera(fov, ...), a material option) and shows the change (dry run); write: true writes it as one undoable step, and a value the code never sets gets one new line after the object is made. Then three_page op reload and three_look.",
+        "Change values in the page three_session keeps running and see the result at once, without a reload, then keep them in the code. op set: object (a name from .name, or camera, renderer, scene, fog), prop (intensity, color, position, rotation, scale, fov, toneMappingExposure, material.roughness, ...), value (a number, true/false, a colour '#ff8800' or 0xff8800, or [x, y, z]). op read: what changed without this tool since the page loaded (a person dragged an object, a GUI panel, the console), with its place in the code; it joins the tweaks. op list shows the tweaks, op reset puts the old values back. op save finds where each value is set in the source (an assignment, a set() call, a constructor argument such as DirectionalLight(color, intensity), a material option) and shows the change (dry run); write: true writes it as one undoable step. A value the code never sets gets one new line after the object is made; one the code calculates is reported, not overwritten. Then three_page op reload and three_look.",
       inputSchema: {
-        op: z.enum(["set", "list", "save", "reset"]),
+        op: z.enum(["set", "read", "list", "save", "reset"]),
         name: z.string().optional().describe("live page name (default main)"),
-        object: z.string().optional().describe("object name, or camera, renderer, scene, fog"),
+        object: z.string().optional().describe("object name, or camera, renderer, scene, fog (read: only this one)"),
         prop: z.string().optional().describe("property path: intensity, color, position, position.y, material.roughness, fov, toneMappingExposure"),
         value: z.union([z.number(), z.boolean(), z.string(), z.array(z.number())]).optional(),
-        path: z.string().optional().describe("project folder for save (default: the folder the live page runs from)"),
+        path: z.string().optional().describe("project folder for save and read (default: the folder the live page runs from)"),
         write: z.boolean().optional().describe("save: write the changes (default: dry run)"),
       },
       annotations: { ...WRITES, openWorldHint: true },
@@ -1689,11 +1703,16 @@ export function createServer(options: ServerOptions = {}): McpServer {
           const r = await tuneSet(name, a.object, a.prop, a.value);
           return text(formatSet(r));
         }
+        if (a.op === "read") {
+          const r = await tuneRead(name, a.object);
+          const folder = a.path ?? sessionFolder(name);
+          return text(formatRead(r, folder ? planSave(projectRootOf(where(folder)), r.tweaks) : undefined));
+        }
         const root = projectRootOf(where(projectOf(name, a.path)));
         const plan = planSave(root, tweaksOf(name));
         if (!a.write) return text(formatSave(plan, undefined), plan.missing.length > 0 && !plan.edits.length);
         const id = plan.files.length ? writeFiles(root, "three_tune", `tune: ${plan.edits.length} value(s)`, plan.files) : 0;
-        if (id) clearTweaks(name);
+        if (id) await tweaksSaved(name);
         return text(formatSave(plan, id), plan.missing.length > 0);
       }),
   );
@@ -1834,6 +1853,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
     },
     async ({ message, path, three }) =>
       guard(() => {
+        if (!message.trim()) return text("give the error text as an argument or on stdin", true);
         let index;
         try {
           index = indexFor(where(path), three);

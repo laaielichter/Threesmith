@@ -1,0 +1,435 @@
+{
+ "version": 1,
+ "name": "giraffe",
+ "archetype": "creature.quadruped.giraffe",
+ "description": "A giraffe facing +Z: a short body with a sloping back, four long legs with hooves, a long neck rising to a small head with a snout, ears and two ossicones, a tufted tail and darker patches on a cream coat. Legs, head and tail are nodes with their pivot at the joint, so they can be animated. Hooves rest on y = 0.",
+ "params": [
+  {
+   "name": "height",
+   "type": "number",
+   "default": 4.8,
+   "min": 3.6,
+   "max": 6.0,
+   "description": "Height of the giraffe to the top of the head in metres."
+  },
+  {
+   "name": "neckLength",
+   "type": "number",
+   "default": 1.0,
+   "min": 0.7,
+   "max": 1.4,
+   "description": "Length of the neck relative to a bull giraffe."
+  }
+ ],
+ "materials": {
+  "giraffe_coat": {
+   "color": [
+    0.86,
+    0.72,
+    0.48,
+    1
+   ],
+   "metallic": 0,
+   "roughness": 0.8
+  },
+  "giraffe_patch": {
+   "color": [
+    0.34,
+    0.2,
+    0.1,
+    1
+   ],
+   "metallic": 0,
+   "roughness": 0.75
+  },
+  "giraffe_hoof": {
+   "color": [
+    0.12,
+    0.1,
+    0.08,
+    1
+   ],
+   "metallic": 0,
+   "roughness": 0.5
+  },
+  "giraffe_eye": {
+   "color": [
+    0.03,
+    0.02,
+    0.01,
+    1
+   ],
+   "metallic": 0,
+   "roughness": 0.15
+  }
+ },
+ "nodes": [
+  {
+   "name": "Giraffe",
+   "vars": {
+    "s": "$height / 4.8",
+    "n": "$neckLength"
+   },
+   "children": [
+    {
+     "name": "Body",
+     "at": [
+      0,
+      "2.50 * $s",
+      0
+     ],
+     "shape": "ellipsoid",
+     "segments": 26,
+     "material": "giraffe_coat",
+     "radii": [
+      "0.55 * $s",
+      "0.62 * $s",
+      "1.05 * $s"
+     ],
+     "children": [
+      {
+       "name": "Spot_L1",
+       "mirror": "Spot_R1",
+       "shape": "ellipsoid",
+       "segments": 12,
+       "material": "giraffe_patch",
+       "at": [
+        "0.48 * $s",
+        "0.12 * $s",
+        "0.45 * $s"
+       ],
+       "radii": [
+        "0.10 * $s",
+        "0.15 * $s",
+        "0.19 * $s"
+       ]
+      },
+      {
+       "name": "Spot_L2",
+       "mirror": "Spot_R2",
+       "shape": "ellipsoid",
+       "segments": 12,
+       "material": "giraffe_patch",
+       "at": [
+        "0.49 * $s",
+        "-0.10 * $s",
+        "-0.35 * $s"
+       ],
+       "radii": [
+        "0.10 * $s",
+        "0.13 * $s",
+        "0.16 * $s"
+       ]
+      },
+      {
+       "name": "Spot_L3",
+       "mirror": "Spot_R3",
+       "shape": "ellipsoid",
+       "segments": 12,
+       "material": "giraffe_patch",
+       "at": [
+        "0.38 * $s",
+        "0.36 * $s",
+        "-0.10 * $s"
+       ],
+       "radii": [
+        "0.11 * $s",
+        "0.12 * $s",
+        "0.16 * $s"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Neck",
+     "at": [
+      0,
+      "2.95 * $s",
+      "0.60 * $s"
+     ],
+     "shape": "tube",
+     "segments": 16,
+     "material": "giraffe_coat",
+     "path": [
+      [
+       0,
+       "-0.35 * $s",
+       "-0.15 * $s"
+      ],
+      [
+       0,
+       "0.45 * $n * $s",
+       "0.15 * $n * $s"
+      ],
+      [
+       0,
+       "1.15 * $n * $s",
+       "0.35 * $n * $s"
+      ],
+      [
+       0,
+       "1.50 * $n * $s",
+       "0.45 * $n * $s"
+      ]
+     ],
+     "radii": [
+      "0.33 * $s",
+      "0.25 * $s",
+      "0.19 * $s",
+      "0.15 * $s"
+     ]
+    },
+    {
+     "name": "Head",
+     "at": [
+      0,
+      "(2.95 + 1.50 * $n) * $s",
+      "(0.60 + 0.45 * $n) * $s"
+     ],
+     "children": [
+      {
+       "name": "Skull",
+       "shape": "box",
+       "size": [
+        "0.42 * $s",
+        "0.36 * $s",
+        "0.62 * $s"
+       ],
+       "at": [
+        0,
+        "0.18 * $s",
+        "0.31 * $s"
+       ],
+       "bevel": "0.07 * $s",
+       "material": "giraffe_coat"
+      },
+      {
+       "name": "Snout",
+       "shape": "ellipsoid",
+       "segments": 16,
+       "material": "giraffe_coat",
+       "at": [
+        0,
+        "0.17 * $s",
+        "0.72 * $s"
+       ],
+       "radii": [
+        "0.16 * $s",
+        "0.13 * $s",
+        "0.20 * $s"
+       ]
+      },
+      {
+       "name": "Ear_L",
+       "mirror": "Ear_R",
+       "shape": "ellipsoid",
+       "segments": 10,
+       "material": "giraffe_coat",
+       "at": [
+        "0.24 * $s",
+        "0.34 * $s",
+        "0.14 * $s"
+       ],
+       "radii": [
+        "0.09 * $s",
+        "0.05 * $s",
+        "0.04 * $s"
+       ]
+      },
+      {
+       "name": "Ossicone_L",
+       "mirror": "Ossicone_R",
+       "shape": "ellipsoid",
+       "segments": 10,
+       "material": "giraffe_hoof",
+       "at": [
+        "0.11 * $s",
+        "0.50 * $s",
+        "0.18 * $s"
+       ],
+       "radii": [
+        "0.035 * $s",
+        "0.16 * $s",
+        "0.035 * $s"
+       ]
+      },
+      {
+       "name": "Eye_L",
+       "mirror": "Eye_R",
+       "shape": "ellipsoid",
+       "segments": 10,
+       "material": "giraffe_eye",
+       "at": [
+        "0.19 * $s",
+        "0.29 * $s",
+        "0.50 * $s"
+       ],
+       "radii": [
+        "0.03 * $s",
+        "0.03 * $s",
+        "0.035 * $s"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Leg_FL",
+     "at": [
+      "0.36 * $s",
+      "2.05 * $s",
+      "0.68 * $s"
+     ],
+     "mirror": "Leg_FR",
+     "children": [
+      {
+       "name": "Foreleg",
+       "shape": "tube",
+       "segments": 12,
+       "material": "giraffe_coat",
+       "path": [
+        [
+         "-0.17 * $s",
+         0,
+         0
+        ],
+        [
+         "-0.17 * $s",
+         "-0.75 * $s",
+         "0.02 * $s"
+        ],
+        [
+         "-0.20 * $s",
+         "-1.40 * $s",
+         0
+        ],
+        [
+         "-0.20 * $s",
+         "-1.95 * $s",
+         0
+        ]
+       ],
+       "radii": [
+        "0.17 * $s",
+        "0.145 * $s",
+        "0.12 * $s",
+        "0.10 * $s"
+       ]
+      },
+      {
+       "name": "Hoof_F",
+       "shape": "cylinder",
+       "segments": 12,
+       "material": "giraffe_hoof",
+       "at": [
+        "-0.20 * $s",
+        "-2.05 * $s",
+        0
+       ],
+       "radius": "0.105 * $s",
+       "height": "0.10 * $s",
+       "anchor": "base"
+      }
+     ]
+    },
+    {
+     "name": "Leg_BL",
+     "at": [
+      "0.36 * $s",
+      "2.05 * $s",
+      "-0.68 * $s"
+     ],
+     "mirror": "Leg_BR",
+     "children": [
+      {
+       "name": "Hindleg",
+       "shape": "tube",
+       "segments": 12,
+       "material": "giraffe_coat",
+       "path": [
+        [
+         "-0.17 * $s",
+         0,
+         0
+        ],
+        [
+         "-0.17 * $s",
+         "-0.75 * $s",
+         "-0.02 * $s"
+        ],
+        [
+         "-0.20 * $s",
+         "-1.40 * $s",
+         0
+        ],
+        [
+         "-0.20 * $s",
+         "-1.95 * $s",
+         0
+        ]
+       ],
+       "radii": [
+        "0.17 * $s",
+        "0.145 * $s",
+        "0.12 * $s",
+        "0.10 * $s"
+       ]
+      },
+      {
+       "name": "Hoof_B",
+       "shape": "cylinder",
+       "segments": 12,
+       "material": "giraffe_hoof",
+       "at": [
+        "-0.20 * $s",
+        "-2.05 * $s",
+        0
+       ],
+       "radius": "0.105 * $s",
+       "height": "0.10 * $s",
+       "anchor": "base"
+      }
+     ]
+    },
+    {
+     "name": "Tail",
+     "at": [
+      0,
+      "2.72 * $s",
+      "-1.02 * $s"
+     ],
+     "shape": "tube",
+     "segments": 12,
+     "material": "giraffe_coat",
+     "path": [
+      [
+       0,
+       "-0.1568 * $s",
+       "-0.032 * $s"
+      ],
+      [
+       0,
+       "-0.2268 * $s",
+       "-0.375 * $s"
+      ],
+      [
+       0,
+       "-0.45 * $s",
+       "-0.80 * $s"
+      ],
+      [
+       0,
+       "-0.78 * $s",
+       "-1.08 * $s"
+      ]
+     ],
+     "radii": [
+      "0.16 * $s",
+      "0.13 * $s",
+      "0.09 * $s",
+      "0.05 * $s"
+     ]
+    }
+   ]
+  }
+ ]
+}

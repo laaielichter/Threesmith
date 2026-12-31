@@ -5,7 +5,7 @@ import { buildGlb } from "../src/build/glb.js";
 import { allKinds, buildKind } from "../src/build/generators/index.js";
 import { loadRecipes } from "../src/build/recipes.js";
 import { buildSpec } from "../src/build/spec.js";
-import { inspectModel, transformPoint } from "../src/model/inspect.js";
+import { inspectModel, transformPoint, type ModelInfo } from "../src/model/inspect.js";
 import { lintModelFile } from "../src/model/lint.js";
 import type { V3 } from "../src/build/mesh.js";
 import { buildModel, formatKinds } from "../src/model/index.js";
@@ -27,9 +27,12 @@ function problems(kind: string, input: Record<string, unknown> = {}): string[] {
   return report.findings.filter((f) => f.severity !== "info").map((f) => `${f.rule} ${f.node ?? ""} ${f.message}`);
 }
 
+function nodeBoxes(kind: string, input: Record<string, unknown>) {
+  return boxesByPath(inspectModel(writeScene(buildKind(kind, input))));
+}
+
 /** The world-space box of every node with geometry, by its path in the file (such as "Church/Roof"). */
-function nodeBoxes(kind: string, input: Record<string, unknown>): Map<string, { min: V3; max: V3 }> {
-  const info = inspectModel(writeScene(buildKind(kind, input)));
+function boxesByPath(info: ModelInfo): Map<string, { min: V3; max: V3 }> {
   const out = new Map<string, { min: V3; max: V3 }>();
   for (const p of info.primitives) {
     const box = out.get(p.nodeName) ?? { min: [Infinity, Infinity, Infinity] as V3, max: [-Infinity, -Infinity, -Infinity] as V3 };
@@ -152,6 +155,44 @@ describe("the recipes", () => {
 });
 
 describe("recipe geometry", () => {
+  it("skateboard: the deck rises at both ends, with the higher nose at +Z", () => {
+    const info = inspectModel(writeScene(buildKind("skateboard")));
+    const deck = info.primitives.find((p) => p.nodeName === "Skateboard/Deck")!;
+    const half = info.bounds!.size[2] / 2;
+    let middle = -Infinity, nose = -Infinity, tail = -Infinity;
+    for (let i = 0; i < deck.positions.length; i += 3) {
+      const y = deck.positions[i + 1]!, z = deck.positions[i + 2]!;
+      if (Math.abs(z) < half * 0.7) middle = Math.max(middle, y);
+      if (z === half) nose = Math.max(nose, y);
+      if (z === -half) tail = Math.max(tail, y);
+    }
+    expect(tail - middle).toBeGreaterThan(0.03);
+    expect(nose).toBeGreaterThan(tail);
+  });
+
+  it("skateboard: the trucks pivot at the bushings and carry four wheels centred on their hubs", () => {
+    for (const input of [{ length: 0.7, wheelRadius: 0.035 }, { length: 0.9, wheelRadius: 0.024 }]) {
+      const info = inspectModel(writeScene(buildKind("skateboard", input)));
+      const boxes = boxesByPath(info);
+      expect(info.bounds!.size[2]).toBeCloseTo(input.length, 5);
+      for (const end of ["F", "R"]) {
+        const sign = end === "F" ? 1 : -1;
+        const truck = info.nodes.find((n) => n.name === `Truck_${end}`)!;
+        const bushing = info.nodes.find((n) => n.name.startsWith("Bushing") && sign * n.origin[2] > 0)!;
+        expect(bushing.path).toContain("/Deck/");
+        for (const axis of [0, 1, 2]) expect(truck.origin[axis]).toBeCloseTo(bushing.origin[axis]!, 5);
+        for (const side of ["L", "R"]) {
+          const wheel = info.nodes.find((n) => n.name === `Wheel_${end}${side}`)!;
+          expect(wheel.path).toContain(`${truck.path}/`);
+          const box = boxes.get(wheel.path)!;
+          expect(box.min[1]).toBeCloseTo(0, 5);
+          expect(wheel.origin[1]).toBeCloseTo(input.wheelRadius, 5);
+          for (const axis of [0, 1, 2]) expect(wheel.origin[axis]).toBeCloseTo((box.min[axis]! + box.max[axis]!) / 2, 5);
+        }
+      }
+    }
+  });
+
   it("church: the roof reaches the belfry's back face at every nave width", () => {
     for (const naveWidth of [8, 10, 25]) {
       const boxes = nodeBoxes("church", { naveWidth });

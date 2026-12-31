@@ -15,6 +15,30 @@ export interface DiffResult {
 export interface DiffOptions {
   /** Per-channel difference (0..255) that counts as "different". Default 16. */
   threshold?: number;
+  /**
+   * Leave out a pixel whose colour, in each picture, lies between the colours around it in the other: the same edge,
+   * smoothed another way. WebGPURenderer blends the samples of an edge before it converts the colours, WebGLRenderer
+   * after.
+   */
+  edges?: boolean;
+}
+
+/** Is the pixel at x, y of `a` within `threshold` of the range its 3x3 neighbourhood has in `b`, in each channel? */
+function between(a: Image, b: Image, x: number, y: number, threshold: number): boolean {
+  for (let c = 0; c < 3; c++) {
+    let lo = 255;
+    let hi = 0;
+    for (let v = Math.max(0, y - 1); v <= Math.min(b.height - 1, y + 1); v++) {
+      for (let u = Math.max(0, x - 1); u <= Math.min(b.width - 1, x + 1); u++) {
+        const n = b.data[(v * b.width + u) * 4 + c] as number;
+        lo = Math.min(lo, n);
+        hi = Math.max(hi, n);
+      }
+    }
+    const n = a.data[(y * a.width + x) * 4 + c] as number;
+    if (n < lo - threshold || n > hi + threshold) return false;
+  }
+  return true;
 }
 
 export function diff(a: Image, b: Image, opts: DiffOptions = {}): DiffResult {
@@ -36,10 +60,10 @@ export function diff(a: Image, b: Image, opts: DiffOptions = {}): DiffResult {
       Math.abs((a.data[o + 1] as number) - (b.data[o + 1] as number)),
       Math.abs((a.data[o + 2] as number) - (b.data[o + 2] as number)),
     );
-    if (d > threshold) {
+    const x = i % a.width;
+    const y = (i / a.width) | 0;
+    if (d > threshold && !(opts.edges && between(a, b, x, y, threshold) && between(b, a, x, y, threshold))) {
       count++;
-      const x = i % a.width;
-      const y = (i / a.width) | 0;
       minX = Math.min(minX, x);
       maxX = Math.max(maxX, x);
       minY = Math.min(minY, y);

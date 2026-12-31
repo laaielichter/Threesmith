@@ -5,7 +5,7 @@ import { buildKind } from "../src/build/generators/index.js";
 import { groundColor, lakeOf, noise2, riverOf, terrain, terrainHeight, TERRAIN_PARAMS } from "../src/build/generators/terrain.js";
 import { resolveParams } from "../src/build/params.js";
 import { lintModelFile } from "../src/model/lint.js";
-import { formatKinds } from "../src/model/index.js";
+import { formatKinds, formatKindsMatching } from "../src/model/index.js";
 import { sha, writeScene } from "./build-helpers.js";
 
 // Building and linting the detailed ready-made models takes a few seconds on a busy machine.
@@ -334,5 +334,19 @@ describe("kinds and the CLI", () => {
     expect(text).toMatch(/sea: A sea/);
     expect(library.get(buildKind("terrain", {}).archetype!)).toBeDefined();
     expect(library.get(buildKind("sea", {}).archetype!)).toBeDefined();
+  });
+
+  it("filters kinds by a word and suggests close names when none match (#210)", () => {
+    const trees = formatKindsMatching("tree");
+    expect(trees.found).toBe(true);
+    expect(trees.text).toMatch(/tree: /);
+    expect(trees.text).not.toMatch(/house:/);
+    const all = formatKinds();
+    expect(all).toMatch(/house:/);
+    expect(all).toMatch(/sea:/);
+    const none = formatKindsMatching("saleboat");
+    expect(none.found).toBe(false);
+    expect(none.text).toMatch(/No kind matches "saleboat"/);
+    expect(none.text).toMatch(/Did you mean .*sailboat/);
   });
 });

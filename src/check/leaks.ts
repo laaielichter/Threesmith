@@ -162,7 +162,7 @@ export async function leaks(opts: LeakOptions): Promise<LeakResult> {
   const cycles = Math.min(Math.max(Math.round(opts.cycles ?? 5), LEAK_CYCLES.min), LEAK_CYCLES.max);
   const warmupCycles = Math.min(Math.max(Math.round(opts.warmupCycles ?? 1), 0), cycles - 2);
   if (!opts.cycle?.length) throw new Error("leaks needs the steps of one cycle");
-  const o = await openRunPage(opts);
+  const o = await openRunPage({ ...opts, steps: [...(opts.setup ?? []), ...opts.cycle] });
   const snapshots: MemorySnapshot[] = [];
   const failed: StepResult[] = [];
   let completed = 0;

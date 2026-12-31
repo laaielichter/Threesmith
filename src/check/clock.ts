@@ -56,6 +56,8 @@ export function clockInit(s: { seed: number; fixedDt: number }): string {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+  /** Math.random() starts over from the seed. */
+  clock.restart = () => { seed = clock.seed >>> 0; };
   performance.now = () => now;
   const RealDate = real.Date;
   const epoch = ${CLOCK_EPOCH};

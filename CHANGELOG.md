@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.12.0
+
+This version was built by @Nitjsefnie too. Thank you!
+
+- **Change it by hand in the page, keep it in the code.** Drag a lamp, use a GUI panel or the browser console: `three_tune` op `read` finds what changed and shows the line it belongs to, and `save` writes it, undoably. A value that the code calculates is reported and stays as it is. Thanks to @Nitjsefnie! (#263, #370)
+- **`compare --renderer webgpu` draws your page with WebGL and with WebGPU**, without a change to its code, and explains the differences. When WebGPU falls back to WebGL 2, the report says so and does not pass. Thanks to @Nitjsefnie! (#266, #368)
+
+## 0.11.0
+
+This version was built by @Nitjsefnie. Thank you!
+
+- **`check --browser firefox` and `--browser webkit`**, and `browser` in `three_check`, open the page in that browser. The errors of Firefox and WebKit get the same explanations, and each browser keeps its own baselines. Thanks to @Nitjsefnie! (#365)
+- **Steps for thumbs and controllers: `tap`, `swipe`, `pinch` and `gamepad`**, in `play`, `feel` and every command that takes the same steps. On the paused clock they give the same values every time. Thanks to @Nitjsefnie! (#366)
+- **`perf --idle` measures what a page costs when nothing happens**, and what it goes on doing in a hidden tab. Thanks to @Nitjsefnie! (#363, #364)
+
+## 0.10.0
+
+- **Four new models: `giraffe`, `ferris-wheel`, `telescope` and `skateboard`**, each with named parts that move and sizes in metres. Thanks to @mbogdanov for the first three (#353, #355, #358) and to @SuNeK9 for the skateboard, with trucks that tilt and wheels that spin (#361).
+- **`ci --html <file>` writes the receipt as one page that works offline**, with the findings, the scenarios and the screenshots inside it. It reads well on a phone and in dark mode. Thanks to @mbogdanov! (#360)
+
+## 0.9.0
+
+The largest release made by contributors so far: 68 pull requests from five people. Thank you, all of you!
+
+- **34 new review rules, 165 in total.**
+  - Thanks to @mbogdanov for 27 of them: `frame-rate-lerp` (#277), `exposure-without-tone-mapping` (#278), `instances-never-placed` (#279), `second-animation-loop` (#280), `keydown-movement` (#283), `composer-no-render-pass` (#285), `screenshot-empty` (#287), `remove-while-iterating` (#295), `physical-only-option` (#296), `position-alias` (#297), `alphamap-without-transparent` (#298), `opacity-without-transparent` (#299), `extrude-amount-option` (#300), `color-string-no-hash` (#303), `raycast-hit-unchecked` (#304), `shader-fog-uniforms` (#305), `normal-map-srgb` (#306), `texture-repeat-no-wrap` (#307), `canvas-texture-color-space` (#308), `video-texture-autoplay` (#310), `cast-shadow-on-group` (#311), `mixer-milliseconds` (#322), `loader-return-value` (#323), `matrix-auto-update-off` (#325), `raycast-not-recursive` (#326), `projection-not-updated` (#338), `shadow-camera-not-updated` (#339).
+  - Thanks to @SuNeK9 for four about values that quietly break a scene: `scale-set-one-number` (#219), `lookat-array` (#284), `position-set-vector` (#288), `camera-fov-radians` (#312).
+  - Thanks to @DankOMaster for three: `basic-material-lit-option` (#237), `renderer-canvas-selector` (#238), `loop-called-not-passed` (#241), and for finding degrees in `setFromAxisAngle()` and `rotateOnAxis()` too (#236).
+- **`explain` knows more messages of three.js, each with the cause and the fix.** Thanks to @mbogdanov (#320, #330, #331, #332, #333, #334, #335, #336, #337), @SuNeK9 for the two about audio (#327) and @RealAkhlys for `PropertyBinding` (#203).
+- **`review --watch` reviews again when you save**, with what is new and what is fixed (#342), and **`completion` prints a completion script** for bash, zsh and fish (#324). Thanks to @mbogdanov!
+- **Wrong options say so, with the values that are allowed:** `play --wait`, `--seed` and `--fixed-dt`, `review` and `ci` with `--fail-on` and `--min-score`, `rules --category`, `lessons --limit`, and empty questions to `api`, `search` and `explain`. A mistaken key name in `play` and `feel` gets the right one. Thanks to @mbogdanov! (#274, #275, #289, #290, #291, #294, #315)
+- **`model kinds <word>` filters the list**, `capture` accepts `--root`, and there is a `laptop` model. Thanks to @mbogdanov! (#282, #313, #350)
+- **Two new lessons**, on XR pages that stay black in the headset and on security policies that block model loaders, and an example of React Three Fiber mistakes with its fixed copy. Thanks to @mbogdanov! (#328, #329, #349)
+- **The quick start in French, German, Korean, Japanese, Brazilian Portuguese and Spanish.** Thanks to @mbogdanov! (#343 to #348)
+- **`threesmith model kinds | head` ends quietly** instead of with a stack trace. Thanks to @17302513901yh-lang! (#173, #273)
+
 ## 0.8.3
 
 - **Review flags `getWorldPosition()` and friends without a target** (`missing-target-arg`): `getWorldPosition()`, `getWorldQuaternion()`, `getWorldScale()`, `getWorldDirection()`, and `getSize()` / `getCenter()` of a `Box3`, throw when they get no vector to write into. Thanks to @Beehtrix! (#38, #136)

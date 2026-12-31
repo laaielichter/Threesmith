@@ -23,7 +23,7 @@ draws, and builds the 3D models it needs. Local and MIT licensed. All of it is f
   <a href="https://laaielichter.github.io/Threesmith/models.html">Models</a> ·
   <a href="examples/agent-mistakes">Example</a> ·
   <a href="examples/shader-mistakes">Shader example</a> ·
-  <a href="docs/translations/README.zh-TW.md">Translations</a> ·
+  <a href="docs/translations/README.zh-TW.md">Translations</a> (<a href="docs/translations/README.fr.md">Français</a> · <a href="docs/translations/README.de.md">Deutsch</a> · <a href="docs/translations/README.ko.md">한국어</a> · <a href="docs/translations/README.ja.md">日本語</a> · <a href="docs/translations/README.pt-BR.md">Português</a> · <a href="docs/translations/README.es.md">Español</a>) ·
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 <p align="center">
@@ -78,7 +78,7 @@ with a brief of the project.
   <sub>Left: the scene as the agent wrote it (3 review errors, 2 asset paths that 404, a black canvas). Right: after <code>threesmith fix</code> and the fixes <code>threesmith doctor</code> listed (<a href="examples/agent-mistakes-fixed">100/100, check passes</a>).</sub>
 </p>
 
-132 review rules pinned to the installed release, the exact API from `node_modules/three`, asset paths resolved like
+165 review rules pinned to the installed release, the exact API from `node_modules/three`, asset paths resolved like
 your server does, shader includes checked against the installed `ShaderChunk`, and an upgrade plan per release. The
 rules also know React Three Fiber, physics (Rapier, cannon-es), pmndrs `postprocessing` and server rendering (Next,
 Nuxt, SvelteKit). `check --shaders` compiles the `ShaderMaterial` strings in your source with the installed three and
@@ -124,7 +124,7 @@ with the fix and a score to raise.
 </p>
 
 A library of **1000 parametric base models** (furniture, street, storage, nature, buildings, vehicles, props),
-searchable in English or Dutch, plus 110 ready-made kinds from cars to dragons. Each one is a clean `.glb` with UVs,
+searchable in English or Dutch, plus 115 ready-made kinds from cars to dragons. Each one is a clean `.glb` with UVs,
 textures and a node per part, and passes the model lint. Change it by parameter, or copy its spec and make it yours.
 `model render` draws any `.glb` as a turntable contact sheet with your project's three.js, and `gltf optimize`
 resizes its textures and re-encodes them as WebP or KTX2, with bytes and GPU memory per texture before and after.
@@ -132,7 +132,7 @@ resizes its textures and re-encodes them as WebP or KTX2, with bytes and GPU mem
 ### 5. Proves the change and ships it
 
 `three_impact` follows a change to the pages and tests that run it. `three_compare` runs your page on two three
-releases and explains each difference. `three_build` checks the built output before you deploy, including what each
+releases, or with WebGL and WebGPU, and explains each difference. `three_build` checks the built output before you deploy, including what each
 three import costs in bytes. In CI, the GitHub Action posts one receipt on the pull request, and `ci --budget` fails
 the run when the load or the draw calls go over a limit.
 
@@ -140,7 +140,7 @@ the run when the load or the draw calls go over a limit.
 
 | Your agent... | On its own | With Threesmith |
 | --- | --- | --- |
-| writes three.js | `Geometry`, `outputEncoding`, `BoxBufferGeometry`, `examples/js`: old habits | 132 rules pinned to the installed release flag each line with the fix; `fix` does the 23 pure renames |
+| writes three.js | `Geometry`, `outputEncoding`, `BoxBufferGeometry`, `examples/js`: old habits | 165 rules pinned to the installed release flag each line with the fix; `fix` does the 23 pure renames |
 | calls an API | guesses a name or an import path from memory | `three_api` reads `node_modules/three`: signature, deprecation and the right `three/addons/...` path |
 | writes a shader | `#include <encodings_fragment>`, `gl_FragColor` with GLSL3, a `.replace()` on a chunk that is gone | includes checked against the installed `ShaderChunk`, patches that silently do nothing found, renames fixed; `check --shaders` compiles them and points at the line |
 | adds a framework | `.clone()` in `useFrame`, a physics step with the frame's delta, `window` at module scope in a Next.js page | rules for React Three Fiber, Rapier and cannon-es, pmndrs `postprocessing`, and Next, Nuxt and SvelteKit |
@@ -159,7 +159,7 @@ the run when the load or the draw calls go over a limit.
 | makes it fast | changes things and hopes | `three_perf` counts draw calls, triangles and programs against a budget and the last run, measures the load and traces one frame's draw calls; `three_leaks` names what is never disposed |
 | upgrades three | merges the "bump three" PR blind | `three_compare` runs your page on both releases and says what changed (console, scene, draw calls, light per object), each change with the migration note that explains it |
 | ships it | builds once, deploys, sees a 404 | `three_build` builds, finds two copies of three, missing assets and sub-path URLs, then opens the built page |
-| needs a 3D model | needs Blender or a placeholder cube | `three_model_build` makes a clean `.glb` from one of 110 kinds or 1000 library models, then shows it as text views and lints it |
+| needs a 3D model | needs Blender or a placeholder cube | `three_model_build` makes a clean `.glb` from one of 115 kinds or 1000 library models, then shows it as text views and lints it |
 | finishes a change | checks the file it touched, not the pages that run it | `three_impact` names what the change touches, which pages and tests run it, and the checks that prove it |
 | does not know the project | reads twenty files | `three_scan` and `three_doctor` give the map and the order to fix things in one call |
 
@@ -168,10 +168,10 @@ the run when the load or the draw calls go over a limit.
 | | Threesmith | A docs MCP server | A generic browser MCP (e.g. Playwright MCP) | By hand |
 | --- | --- | --- | --- | --- |
 | Knows your installed three release | yes, reads `node_modules/three` | usually the latest docs | no | you look it up |
-| Reviews three.js code | 132 rules, pinned to that release | no | no | code review |
+| Reviews three.js code | 165 rules, pinned to that release | no | no | code review |
 | Sees the rendered frame | per object: share, place, hidden, too dark | no | a screenshot | your eyes |
 | Fixes | safe renames only, undoable | no | no | yes |
-| Makes 3D models | 1000 library models and 110 kinds, linted `.glb` | no | no | Blender |
+| Makes 3D models | 1000 library models and 115 kinds, linted `.glb` | no | no | Blender |
 | CI | GitHub Action with a PR receipt | no | no | your own scripts |
 | Runs | locally, MIT | varies | locally | |
 | Does not | judge art direction, or replace a real GPU test | | | |
@@ -229,13 +229,13 @@ the doctor, fix in its order) and `threesmith-<skill>` for each skill (`debug`, 
 | `three_scan` | The project map: bundler, framework, three versions, pages, import maps, renderer settings, assets |
 | `three_api` | The exact API in the installed three: signature, deprecation, import path, did-you-mean |
 | `three_search` | Classes, constants and members by part of a name |
-| `three_review` | Score 0-100 from 132 rules pinned to the installed release; `only_new` for fix loops, `code` for unsaved code |
+| `three_review` | Score 0-100 from 165 rules pinned to the installed release; `only_new` for fix loops, `code` for unsaved code |
 | `three_types` | The project's own `tsc --noEmit`, each three.js type error answered from the installed release |
 | `three_fix` | The renames that mean exactly the same, dry run first, undoable |
 | `three_migrate` | Upgrade plan per release (r120 to r188) with file:line, what will look different, a WebGPU readiness report and undoable rewrites |
 | `three_impact` | What a change touches in the scene, the pages and tests that run it through the import graph, and the checks that prove it |
 | `three_tsl` | TSL: Fn, uniforms and node slots with their mistakes (`uv().x * 8`, `if` on a node); the node graph and generated shader from the page |
-| `three_explain` | Cause and fix of a console, build or test message (48 kinds) |
+| `three_explain` | Cause and fix of a console, build or test message (60+ kinds) |
 | `three_lessons` | 104 lessons from real three.js and R3F projects by error, words, rule or topic |
 | `three_lesson_add` | Keep a lesson learned here, scrubbed of names, paths and code |
 | `three_rules` | Every review rule with its category, release gating and fix |
@@ -248,19 +248,19 @@ the doctor, fix in its order) and `threesmith-<skill>` for each skill (`debug`, 
 
 | Tool | What it does |
 | --- | --- |
-| `three_check` | The page in headless Chromium: errors with causes, shader errors at your line, failed requests, blank frames, screenshot, baselines; `shaders` compiles the source's shaders without a page, `a11y` checks canvas accessibility |
+| `three_check` | The page in headless Chromium, Firefox or WebKit (`browser`): errors with causes, shader errors at your line, failed requests, blank frames, screenshot, baselines; `shaders` compiles the source's shaders without a page, `a11y` checks canvas accessibility |
 | `three_inspect` | The live scene graph, draw calls, GPU memory, and why each object is not visible |
 | `three_look` | The frame as numbers per object: share, place, cut, hidden by what, too dark; claims, an annotated screenshot, and `overdraw` (layers per pixel) |
 | `three_layout` | Is the world built right: what floats, is sunk, cuts through another object, z-fights or is far off its real size, each with the move that fixes it; layout claims (`Crate on Table`, `Robot faces camera`, `Tree height 4..12`) from a spec file for CI |
 | `three_capture` | Frames 1/fps apart on a virtual clock: a contact sheet, still scenes and pops, an `.mp4` with ffmpeg |
-| `three_play` | Steps (click, press, drag, frames, until), watched values and claims judged frame by frame, raycasts timed; `seed` makes runs repeatable, `sweep` finds what depends on the frame rate |
+| `three_play` | Steps (click, press, drag, touch, gamepad, frames, until), watched values and claims judged frame by frame, raycasts timed; `seed` makes runs repeatable, `sweep` finds what depends on the frame rate |
 | `three_feel` | One input measured against the same run without it: ms until something is seen, share of the picture, when it is over, shake, flash, sound; claims |
 | `three_reference` | The page against a picture it should look like: a score, what differs in light, colour, framing and detail with the fix, a sheet of both |
 | `three_scenario` | Keep a passing play run as a regression test; `ci` runs them and writes JUnit |
-| `three_perf` | Draw calls, triangles, programs and frame times against a budget and the last run, the cost per object, instancing candidates; `load` measures the load, `trace` lists one frame's draw calls |
+| `three_perf` | Draw calls, triangles, programs and frame times against a budget and the last run, the cost per object, instancing candidates; `load` measures the load, `idle` finds a page that draws while nothing changes or works on in a hidden tab, `trace` lists one frame's draw calls |
 | `three_device` | The page as on a phone, tablet or low-end laptop: texture limits, memory budget, pixel ratio, context loss |
 | `three_leaks` | Repeat a cycle and report what grows, down to GPU resources never disposed |
-| `three_compare` | The same page on two three releases, each change with the migration note that explains it; `bisect` finds the release |
+| `three_compare` | The same page on two three releases, each change with the migration note that explains it; `bisect` finds the release, `renderer: webgpu` compares WebGL with WebGPU instead |
 
 **live** · a page kept running
 
@@ -268,7 +268,7 @@ the doctor, fix in its order) and `threesmith-<skill>` for each skill (`debug`, 
 | --- | --- |
 | `three_session` | A page kept open between calls, headless or your own Chrome (`cdp`) with the real GPU |
 | `three_page` | Drive it without reloading: eval, steps, screenshot, inspect, look, `textures` (colour-space and size mistakes), `diff` |
-| `three_tune` | Change a value live (light, colour, camera, exposure, material), then save it where the code sets it, undoable |
+| `three_tune` | Change a value live (light, colour, camera, exposure, material), or `read` what you changed by hand in the page, then save it where the code sets it, undoable |
 | `three_animation` | Clips of a `.glb`; live mixers and why a clip does not play; play, pose and sweep for feet in the floor |
 
 **build** · assets and the deployed output
@@ -286,7 +286,7 @@ the doctor, fix in its order) and `threesmith-<skill>` for each skill (`debug`, 
 | --- | --- |
 | `three_model_brief` | One page before you build a model: nearest kind, parts, real size, rules, order of tools |
 | `three_model_identify` | What a thing is (English or Dutch): parts, pivots, typical size, usual mistakes |
-| `three_model_spec` | The JSON model spec, an example, and the 110 ready-made kinds |
+| `three_model_spec` | The JSON model spec, an example, and the 115 ready-made kinds |
 | `three_model_library` | 1000 ready-made base models (furniture, street, storage, nature, buildings, vehicles, props), searchable in English or Dutch, each with parameters |
 | `three_model_build` | A clean, deterministic `.glb` from a kind, a library id or a spec, linted |
 | `three_model_view` | A `.glb` as text: front, side and top views, parts with sizes, parts that do not touch; `render` draws a turntable picture |
@@ -298,7 +298,7 @@ Every tool explains itself in full to the agent (its MCP description); `threesmi
 
 CLI: `threesmith doctor | scan | api | search | review | types | fix | impact | migrate | tsl | rules | dream | undo | lessons | assets | decoders | gltf | check |
 inspect | look | layout | capture | reference | feel | play | scenario | perf | device | leaks | compare | build | model <inspect|needs|code|view|render|lint|identify|brief|spec|kinds|recipes|library|build>
-| explain | ci | hook | setup | mcp`. `threesmith <command> --help` lists the options. Examples for each command: [docs/cli.md](docs/cli.md).
+| explain | ci | hook | setup | mcp | completion`. `threesmith <command> --help` lists the options. Examples for each command: [docs/cli.md](docs/cli.md).
 
 ### The review
 
@@ -364,6 +364,8 @@ CI: `threesmith ci --check dist --compare previous --impact origin/main --junit 
   `check` names the backend the page actually drew with (`WebGPU`, `WebGL 2`, or `WebGL 2 (WebGPU fallback)` with a
   warning) and the adapter, so a pass on the WebGL 2 fallback is never taken for a WebGPU pass. `doctor --env` says
   whether this machine has a WebGPU adapter.
+- **Firefox and WebKit** (`check --browser`) work in GitHub Actions on Linux too; Firefox needs `xvfb-run` there. WebKit
+  is Playwright's build of Safari's engine, not Safari itself, and its adapter is always called `Apple GPU`.
 - Frame times come from software rendering: compare them before and after on the same machine. Draw calls, triangles,
   programs and resource counts are exact.
 - Baselines should be made in the environment that checks them (CI), with the default tolerance.

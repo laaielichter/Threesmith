@@ -52,6 +52,21 @@ describe("examples shown on the site", () => {
     }
   });
 
+  it("r3f-mistakes: the five R3F rules fire; -fixed scores 100/100", () => {
+    const dir = "examples/r3f-mistakes";
+    const r = review({ path: dir });
+    expect(r.findings.map((f) => f.rule).sort()).toEqual([
+      "r3f-clone-in-frame",
+      "r3f-demand-no-invalidate",
+      "r3f-new-in-render",
+      "r3f-render-without-priority",
+      "r3f-set-state-in-frame",
+    ]);
+    const fixed = review({ path: "examples/r3f-mistakes-fixed" });
+    expect(fixed.score).toBe(100);
+    expect(fixed.findings).toEqual([]);
+  });
+
   it("shader-mistakes-fixed: 100/100 and no findings", () => {
     const dir = "examples/shader-mistakes-fixed";
     const r = review({ path: dir });

@@ -93,7 +93,8 @@ main.js:29 warn [clip-action-unused] clipAction() only creates the action; nothi
 ```
 
 Worth knowing: `--compact` prints one line per finding; `--fail-on <severity>` exits 1
-on findings of that severity or worse.
+on findings of that severity or worse; `--watch` prints the review, waits for a save and prints
+what is new and what is fixed since the last time (ignores `node_modules` and `.threesmith`, Ctrl+C stops).
 
 ## fix
 
@@ -196,6 +197,28 @@ accessibility: 1 canvas(es), 1 finding(s) · motion 0%
 screenshot: ./examples/demo/.threesmith/last.png
 ```
 
+`--browser firefox` or `--browser webkit` (the engine of Safari) opens the page in that
+browser instead of Chromium. Playwright installs it with
+`npx playwright-core install --with-deps webkit`. A page can pass in one browser and fail
+in another, and each browser draws its own pixels, so its baselines are kept apart
+(`.threesmith/baselines/webkit/`):
+
+```sh
+threesmith check examples/demo --root . --browser webkit
+```
+
+```
+Threesmith check: PASS – http://127.0.0.1:5173/examples/demo/index.html
+canvases 1 · contexts webgl2 · frames 112 · three r187
+browser webkit 27.2
+backend WebGL 2 · adapter Apple GPU
+screenshot: ./examples/demo/.threesmith/last.png
+```
+
+Firefox on Linux has WebGL only with a display. Without a screen, put `xvfb-run` in front
+of the command; Playwright's `--with-deps` installs it.
+The other commands that open a page use Chromium, and so does `--webgpu`.
+
 `--shaders` runs no page: it compiles every `ShaderMaterial` and `RawShaderMaterial`
 whose shaders are literal strings with the installed three's chunks, and maps each
 GLSL error to the file and line of the source. On the shader example:
@@ -223,11 +246,11 @@ materials are listed as skipped.
 
 Frames of the page, 1/fps apart on the deterministic clock, with a contact sheet —
 and the ffmpeg line for an .mp4. The demo scene does not move, so every frame is the
-same; add steps for a page that animates. `capture` has no `--root` option, so the
-target here is the repository root and `--entry` points at the page.
+same; add steps for a page that animates. Like the other page commands,
+`capture` takes `--root` for a page that needs files above its own folder.
 
 ```sh
-threesmith capture . --entry examples/demo/index.html --seconds 1
+threesmith capture examples/demo --root . --seconds 1
 ```
 
 ```
@@ -444,7 +467,9 @@ pictures (before, first change, peak, back, end): examples/game-mistakes/.threes
 ```
 
 Worth knowing: `--expect "response <= 100ms" "peak >= 2%" "sound"` judges claims and exits 1 when one fails; `--steps`
-brings the page to where the input matters.
+brings the page to where the input matters. The input can also be a tap, a swipe, a pinch or a gamepad
+([the steps](#touch-and-gamepad)): the time counts from the moment the finger lands or the button goes down, so a game
+that waits for the end of a swipe answers after its `ms`.
 
 ## play
 
@@ -482,6 +507,22 @@ Threesmith play at 30, 60, 120 fps: FAIL – http://127.0.0.1:5173/examples/game
     It moves a fixed amount per frame. fix: multiply the step by the seconds since the last frame (const dt = timer.getDelta(); x += speed * dt).
 screenshot: examples/game-mistakes/.threesmith/play.png
 ```
+
+### Touch and gamepad
+
+`play`, `feel` and every other command that takes steps like these can play with thumbs or a controller:
+
+| Step | What it does |
+| --- | --- |
+| `{"type":"tap","x":200,"y":300}` | one finger down and up, or `"selector":"#start"` |
+| `{"type":"swipe","from":[100,300],"to":[300,300],"ms":200}` | one finger moves; 200 ms unless you say so |
+| `{"type":"pinch","x":200,"y":300,"from":200,"to":80}` | two fingers around a point, `from` and `to` are the pixels between them; 200 ms |
+| `{"type":"gamepad","buttons":["A"],"left":[1,0],"ms":500}` | holds buttons and sticks (`left`, `right`, each from -1 to 1, up is -1), then lets go; 100 ms |
+
+The page gets real touch and pointer events, and opens as on a device with a touch screen. As on a phone, a swipe scrolls
+the page unless the canvas has `touch-action: none`. The buttons are A, B, X, Y, LB, RB, LT, RT, Back, Start, LS, RS, Up,
+Down, Left and Right, in the standard mapping. The gamepad connects just before its first step. `check --steps` has none
+of these.
 
 ## scenario
 
@@ -548,6 +589,35 @@ load: first frame with something on it at 259 ms (first draw call 115 ms) · DOM
   largest: /node_modules/three/build/three.core.js 1440.2 KB, /node_modules/three/build/three.module.js 643.5 KB, /examples/demo/main.js 1.4 KB, /examples/demo/index.html 0.4 KB, /favicon.ico 0 KB
 ```
 
+`--idle` leaves the page alone for `--seconds` and compares every frame it draws with
+the one before. A page that draws the same picture again and again gets a finding: on a
+phone that is 60 frames a second, and the battery, for nothing. It does not fail the
+run. The demo has a loop, and its cube stands still:
+
+```sh
+threesmith perf examples/demo --root . --seconds 3 --idle
+```
+
+```
+Threesmith idle: DRAWS WHILE NOTHING CHANGES – http://127.0.0.1:5173/examples/demo/index.html (left alone for 3 s)
+104 frame(s) drawn in 3 s with 520 draw and clear call(s), 0 pixel(s) changed, 103 frame(s) the same as the one before
+Hidden for 3 s (simulated, timers at full speed): 0 timer callback(s) ran, 0 frame(s) drawn
+▲ [idle-drawing] 104 frames drawn in 3 s, 0 pixels changed: the page draws the same picture again and again, which keeps the GPU awake and drains a phone's battery. Draw on demand: call render() once when the scene is ready, and again only when something changes (the 'change' event of the controls, a resize, a model or texture that finished loading, each frame of an animation while it runs). In React Three Fiber: <Canvas frameloop="demand">.
+note: WebGL is rasterized on the CPU here and each frame is read back, so fewer frames are drawn than on a real screen, which asks for 60 a second or more.
+```
+
+One changed pixel in that time counts as movement, and there is no finding. Use `--step`
+to open the view you want to measure. Only WebGL drawing is seen, not WebGPU.
+
+After that the page is hidden for the same time, as when another tab is in front.
+Browsers stop `requestAnimationFrame` there, so the loop of the demo rests. They only
+slow `setInterval` and `setTimeout` down, to about once a second, so a game that moves
+its world with a timer works on. It gets the finding `hidden-work` when timers run
+twice a second or more, or when it still draws. The page is told that it is hidden
+(`document.hidden`, `visibilitychange`), so one that stops its timers then gets none.
+The hidden tab is simulated, so the numbers are those of timers at full speed. Timers in
+a worker are not seen.
+
 `--trace` measures nothing over time; it lists the draw calls of one frame, with the
 state changed before each one and hints on what to merge or instance
 (`--trace-offset` and `--trace-limit` page through a long list):
@@ -610,6 +680,33 @@ The other release is fetched once with `npm pack` and cached; this run says `cac
 because an earlier run had already fetched it — on a first run it says `npm` instead.
 Worth knowing: `--bisect <range>` halves over a range of
 releases to the first that changes or breaks the page.
+
+`--renderer webgpu` compares renderers instead of releases: the same page and the same
+three (r172 or later), drawn by `WebGLRenderer` and by `WebGPURenderer`. The page's code
+stays as it is. The shader example shows what a GLSL material does:
+
+```sh
+threesmith compare examples/shader-mistakes --root . --renderer webgpu
+```
+
+```
+Threesmith compare: FAIL WebGL r187 (0.187.0, installed) → WebGPU r187 (0.187.0, installed): the page breaks with WebGPURenderer – http://127.0.0.1:5173/examples/shader-mistakes/index.html
+  WebGL r187 (0.187.0, installed): page says r187; 2 objects; calls 1, triangles 3968, programs 1, textures 0; 1 error(s), 0 warning(s); luminance 22.9
+  WebGPU r187 (0.187.0, installed): page says r187; 2 objects; calls 1, triangles 3968, programs 4, textures 2; 1 error(s), 0 warning(s); luminance 16.5
+▲ [error-new] new error on WebGPU: console-error: THREE.NodeBuilder: Material "ShaderMaterial" is not compatible.
+    expected: main.js:15 ShaderMaterial is GLSL and does not run under WebGPURenderer – port it to a node material. (threesmith migrate --webgpu)
+· [error-gone] error gone on WebGPU: console-error: THREE.WebGLProgram: Shader Error 0 - VALIDATE_STATUS false
+▲ [pixels] 27.9% of the pixels changed in a 422x382 area at 189,218; mean luminance 22.9 → 16.5 (-6.4)
+    expected: main.js:15 ShaderMaterial is GLSL and does not run under WebGPURenderer (above)
+▲ [region] Scene > Mesh: -53.5% luminance (22.9 → 10.6) in its box on screen 138,157,703,600
+    expected: main.js:15 ShaderMaterial is GLSL and does not run under WebGPURenderer (above)
+diff: examples/shader-mistakes/.threesmith/compare/diff-r187-webgl-r187-webgpu.png
+screenshots: examples/shader-mistakes/.threesmith/compare/r187-webgl.png | examples/shader-mistakes/.threesmith/compare/r187-webgpu.png
+note: Both runs use the same three, the deterministic clock (seed, fixed_dt) and SwiftShader. The page's `new WebGLRenderer(...)` made a WebGPURenderer with alpha: false unless it asks for alpha (WebGPURenderer has it on by default), and init() was awaited before the first frame: do both when you move. Not counted: the pass in which WebGPURenderer converts the colours, and edges that it only smooths another way.
+```
+
+On a browser without a WebGPU adapter, `WebGPURenderer` falls back to WebGL 2. The report
+then names `WebGPURenderer on WebGL 2` and fails, since it did not test WebGPU.
 
 ## leaks
 
@@ -906,7 +1003,7 @@ A node has a "name" and any of these (every node becomes an Object3D with the sa
 
 ### model kinds
 
-Every ready-made kind with its parameters. The list is long (110 kinds); the first two:
+Every ready-made kind with its parameters. The list is long (115 kinds); the first two:
 
 ```sh
 threesmith model kinds
@@ -1014,7 +1111,10 @@ Checked against three r187. 2 three.js files · 3 errors · 8 warnings · 3 note
 Worth knowing: `--check <target>` also runs the headless check on a folder or URL;
 `--min-score <n>` fails below that score; `--budget <list>` measures the `--check`
 page and fails over a limit (`--budget firstFrameMs=3000,calls=200`), with a Budget
-section in the receipt. The GitHub Action posts this receipt on pull requests (input
+section in the receipt. `--html <file>` writes the receipt as one HTML page that works
+offline: the score, the findings with their code, the scenarios and the screenshots
+(inlined as data URLs), readable on a phone and in dark mode. Project text is escaped.
+The GitHub Action posts this receipt on pull requests (input
 `budget` for the limits).
 
 ## doctor
@@ -1204,7 +1304,7 @@ pcf-soft-shadow (api, info): PCFSoftShadowMap is deprecated
 ```
 
 Worth knowing: `--category <name>` lists only one category; with no query it lists
-all 132 rules.
+all 165 rules.
 
 ## undo
 
@@ -1320,3 +1420,16 @@ writes outside the project: for an agent that only reads a file in your home fol
 
 `mcp` runs the MCP server on stdio, for Claude Code, Codex, Cursor and the rest. See
 the install table in the [README](../README.md#install-in-your-agent).
+
+## completion
+
+Print a completion script for bash, zsh or fish. The script is built from the installed program, so every command,
+subcommand and option completes without being listed by hand.
+
+```sh
+threesmith completion bash >> ~/.bashrc
+threesmith completion zsh > "${fpath[1]}/_threesmith"
+threesmith completion fish > ~/.config/fish/completions/threesmith.fish
+```
+
+Open a new shell (or source the file) after you write it.

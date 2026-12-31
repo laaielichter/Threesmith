@@ -1,0 +1,253 @@
+{
+ "version": 1,
+ "name": "skateboard",
+ "archetype": "vehicle.wheeled.skateboard",
+ "description": "A double-kick skateboard with a maple deck, grip tape and a higher nose facing +Z. Two aluminium trucks tilt at their bushings and carry four independently spinning urethane wheels.",
+ "params": [
+  { "name": "length", "type": "number", "default": 0.8, "min": 0.7, "max": 0.9, "description": "Overall distance from tail to nose in metres. The mounts move with the deck." },
+  { "name": "wheelRadius", "type": "number", "default": 0.027, "min": 0.024, "max": 0.035, "description": "Wheel radius in metres. The axles and deck rise with the wheels." }
+ ],
+ "materials": {
+  "maple": { "color": [0.68, 0.36, 0.125, 1], "metallic": 0, "roughness": 0.52, "texture": "grain" },
+  "grip": { "color": [0.016, 0.021, 0.032, 1], "metallic": 0, "roughness": 0.96 },
+  "teal": { "color": [0.008, 0.47, 0.47, 1], "metallic": 0, "roughness": 0.48 },
+  "vermilion": { "color": [1, 0.115, 0.035, 1], "metallic": 0, "roughness": 0.44 },
+  "urethane": { "color": [0.97, 0.83, 0.56, 1], "metallic": 0, "roughness": 0.54 }
+ },
+ "nodes": [
+  {
+   "name": "Skateboard",
+   "vars": { "mountZ": "0.24 * $length", "deckY": "$wheelRadius + 0.052", "bushingY": -0.019, "pivotY": "$deckY + $bushingY", "axleY": "$wheelRadius - $pivotY" },
+   "children": [
+    {
+     "name": "Deck",
+     "shape": "loft",
+     "material": "maple",
+     "at": [0, "$deckY", 0],
+     "sections": [
+      { "z": "-$length / 2", "superellipse": { "width": 0.025, "height": 0.01, "cy": 0.044, "n": 8, "count": 16 } },
+      { "z": "-0.497 * $length", "superellipse": { "width": 0.065, "height": 0.01, "cy": 0.043, "n": 8, "count": 16 } },
+      { "z": "-0.489 * $length", "superellipse": { "width": 0.111, "height": 0.01, "cy": 0.04, "n": 8, "count": 16 } },
+      { "z": "-0.475 * $length", "superellipse": { "width": 0.154, "height": 0.01, "cy": 0.036, "n": 8, "count": 16 } },
+      { "z": "-0.454 * $length", "superellipse": { "width": 0.186, "height": 0.01, "cy": 0.03, "n": 8, "count": 16 } },
+      { "z": "-0.427 * $length", "superellipse": { "width": 0.201, "height": 0.01, "cy": 0.022, "n": 8, "count": 16 } },
+      { "z": "-0.38 * $length", "superellipse": { "width": 0.205, "height": 0.01, "cy": 0.01, "n": 8, "count": 16 } },
+      { "z": "-0.345 * $length", "superellipse": { "width": 0.206, "height": 0.01, "cy": 0.006, "n": 8, "count": 16 } },
+      { "z": "-0.315 * $length", "superellipse": { "width": 0.206, "height": 0.01, "cy": 0.005, "n": 8, "count": 16 } },
+      { "z": "0.3 * $length", "superellipse": { "width": 0.206, "height": 0.01, "cy": 0.005, "n": 8, "count": 16 } },
+      { "z": "0.33 * $length", "superellipse": { "width": 0.206, "height": 0.01, "cy": 0.006, "n": 8, "count": 16 } },
+      { "z": "0.365 * $length", "superellipse": { "width": 0.205, "height": 0.01, "cy": 0.011, "n": 8, "count": 16 } },
+      { "z": "0.424 * $length", "superellipse": { "width": 0.202, "height": 0.01, "cy": 0.027, "n": 8, "count": 16 } },
+      { "z": "0.453 * $length", "superellipse": { "width": 0.19, "height": 0.01, "cy": 0.036, "n": 8, "count": 16 } },
+      { "z": "0.475 * $length", "superellipse": { "width": 0.158, "height": 0.01, "cy": 0.043, "n": 8, "count": 16 } },
+      { "z": "0.489 * $length", "superellipse": { "width": 0.115, "height": 0.01, "cy": 0.048, "n": 8, "count": 16 } },
+      { "z": "0.497 * $length", "superellipse": { "width": 0.066, "height": 0.01, "cy": 0.051, "n": 8, "count": 16 } },
+      { "z": "$length / 2", "superellipse": { "width": 0.025, "height": 0.01, "cy": 0.052, "n": 8, "count": 16 } }
+     ],
+     "children": [
+      {
+       "name": "GripTape",
+       "shape": "loft",
+       "material": "grip",
+       "sections": [
+        { "z": "-$length / 2 + 0.001", "superellipse": { "width": 0.019, "height": 0.003, "cy": 0.0486, "n": 8, "count": 16 } },
+        { "z": "-0.497 * $length", "superellipse": { "width": 0.059, "height": 0.003, "cy": 0.048, "n": 8, "count": 16 } },
+        { "z": "-0.489 * $length", "superellipse": { "width": 0.105, "height": 0.003, "cy": 0.045, "n": 8, "count": 16 } },
+        { "z": "-0.475 * $length", "superellipse": { "width": 0.148, "height": 0.003, "cy": 0.041, "n": 8, "count": 16 } },
+        { "z": "-0.454 * $length", "superellipse": { "width": 0.18, "height": 0.003, "cy": 0.035, "n": 8, "count": 16 } },
+        { "z": "-0.427 * $length", "superellipse": { "width": 0.195, "height": 0.003, "cy": 0.027, "n": 8, "count": 16 } },
+        { "z": "-0.38 * $length", "superellipse": { "width": 0.199, "height": 0.003, "cy": 0.015, "n": 8, "count": 16 } },
+        { "z": "-0.345 * $length", "superellipse": { "width": 0.2, "height": 0.003, "cy": 0.011, "n": 8, "count": 16 } },
+        { "z": "-0.315 * $length", "superellipse": { "width": 0.2, "height": 0.003, "cy": 0.01, "n": 8, "count": 16 } },
+        { "z": "0.3 * $length", "superellipse": { "width": 0.2, "height": 0.003, "cy": 0.01, "n": 8, "count": 16 } },
+        { "z": "0.33 * $length", "superellipse": { "width": 0.2, "height": 0.003, "cy": 0.011, "n": 8, "count": 16 } },
+        { "z": "0.365 * $length", "superellipse": { "width": 0.199, "height": 0.003, "cy": 0.016, "n": 8, "count": 16 } },
+        { "z": "0.424 * $length", "superellipse": { "width": 0.196, "height": 0.003, "cy": 0.032, "n": 8, "count": 16 } },
+        { "z": "0.453 * $length", "superellipse": { "width": 0.184, "height": 0.003, "cy": 0.041, "n": 8, "count": 16 } },
+        { "z": "0.475 * $length", "superellipse": { "width": 0.152, "height": 0.003, "cy": 0.048, "n": 8, "count": 16 } },
+        { "z": "0.489 * $length", "superellipse": { "width": 0.109, "height": 0.003, "cy": 0.053, "n": 8, "count": 16 } },
+        { "z": "0.497 * $length", "superellipse": { "width": 0.06, "height": 0.003, "cy": 0.056, "n": 8, "count": 16 } },
+        { "z": "$length / 2 - 0.001", "superellipse": { "width": 0.019, "height": 0.003, "cy": 0.0566, "n": 8, "count": 16 } }
+       ]
+      },
+      {
+       "name": "NoseMark",
+       "shape": "extrude",
+       "material": "teal",
+       "plan": [[-0.071, 0], [0, 0.044], [0.071, 0], [0.071, 0.018], [0, 0.062], [-0.071, 0.018]],
+       "y0": 0.011,
+       "y1": 0.0119,
+       "at": [0, 0, "0.06 * $length"]
+      },
+      {
+       "name": "Stripe",
+       "shape": "extrude",
+       "material": "vermilion",
+       "plan": [[-0.071, 0], [0, 0.044], [0.071, 0], [0.071, 0.008], [0, 0.052], [-0.071, 0.008]],
+       "y0": 0.011,
+       "y1": 0.0119,
+       "at": [0, 0, "0.06 * $length - 0.014"]
+      },
+      { "name": "Sun", "shape": "cylinder", "material": "vermilion", "radius": 0.065, "height": 0.001, "segments": 40, "at": [0, -0.00015, 0.025] },
+      {
+       "name": "Peaks",
+       "shape": "extrude",
+       "material": "teal",
+       "plan": [[-0.087, -0.076], [-0.087, -0.025], [-0.04, 0.03], [0, -0.012], [0.04, 0.03], [0.087, -0.025], [0.087, -0.076]],
+       "y0": -0.001,
+       "y1": 0.0006
+      },
+      {
+       "name": "Horizon",
+       "shape": "box",
+       "material": "teal",
+       "size": [0.174, 0.0015, 0.006],
+       "at": [0, 0, -0.085],
+       "repeat": { "count": 2, "step": [0, 0, -0.011] }
+      },
+      {
+       "name": "Baseplate",
+       "shape": "box",
+       "material": "aluminium",
+       "size": [0.056, 0.008, 0.077],
+       "bevel": 0.002,
+       "at": [0, 0, "$mountZ"],
+       "offset": [0, -0.0035, 0],
+       "repeat": { "count": 2, "around": "y" },
+       "children": [
+        {
+         "name": "Bolt_L",
+         "shape": "cylinder",
+         "material": "metal",
+         "radius": 0.004,
+         "height": 0.003,
+         "segments": 10,
+         "at": [0.0205, 0.011, -0.027],
+         "mirror": "Bolt_R",
+         "repeat": { "count": 2, "step": [0, 0, 0.054] }
+        },
+        { "name": "Bushing", "shape": "cylinder", "material": "vermilion", "radius": 0.012, "height": 0.024, "segments": 16, "at": [0, "$bushingY", 0] },
+        { "name": "Kingpin", "shape": "cylinder", "material": "steel", "radius": 0.008, "height": 0.013, "segments": 6, "at": [0, -0.029, 0] },
+        { "name": "PivotCup", "shape": "cylinder", "material": "rubber", "radius": 0.009, "height": 0.012, "segments": 16, "at": [0, -0.0125, 0.029] }
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Truck_F",
+     "material": "aluminium",
+     "at": [0, "$pivotY", "$mountZ"],
+     "children": [
+      { "name": "Yoke", "shape": "extrude", "plan": [[-0.012, 0], [-0.041, 0.04], [0.041, 0.04], [0.012, 0]], "y0": -0.005, "y1": 0.005, "rotate": [56, 0, 0] },
+      { "name": "Pivot", "shape": "tube", "path": [[0, 0.005, 0.029], [0, "$axleY", 0.022]], "radius": 0.005, "segments": 12 },
+      {
+       "name": "Hanger",
+       "shape": "cylinder",
+       "axis": "x",
+       "radius": 0.009,
+       "height": 0.142,
+       "segments": 16,
+       "at": [0, "$axleY", 0.022],
+       "children": [
+        {
+         "name": "AxleNut_L",
+         "shape": "cylinder",
+         "axis": "x",
+         "material": "steel",
+         "radius": 0.006,
+         "height": 0.008,
+         "segments": 6,
+         "at": [0.1, 0, 0],
+         "mirror": "AxleNut_R"
+        },
+        {
+         "name": "Wheel_FL",
+         "mirror": "Wheel_FR",
+         "shape": "cylinder",
+         "axis": "x",
+         "material": "urethane",
+         "radius": "$wheelRadius",
+         "height": 0.032,
+         "bevel": 0.004,
+         "segments": 24,
+         "at": [0.085, 0, 0],
+         "children": [
+          {
+           "name": "Sidewall",
+           "shape": "cylinder",
+           "axis": "x",
+           "material": "teal",
+           "radius": "$wheelRadius * 0.7",
+           "height": 0.001,
+           "segments": 24,
+           "at": [0.0159, 0, 0]
+          },
+          { "name": "Bearing", "shape": "cylinder", "axis": "x", "material": "metal", "radius": 0.011, "height": 0.003, "segments": 20, "at": [0.016, 0, 0] },
+          { "name": "IndexMark", "shape": "box", "material": "urethane", "size": [0.001, "$wheelRadius * 0.17", 0.004], "at": [0.0165, "$wheelRadius * 0.6", 0] }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Truck_R",
+     "material": "aluminium",
+     "at": [0, "$pivotY", "-$mountZ"],
+     "children": [
+      { "name": "Yoke", "shape": "extrude", "plan": [[-0.012, 0], [-0.041, 0.04], [0.041, 0.04], [0.012, 0]], "y0": -0.005, "y1": 0.005, "rotate": [124, 0, 0] },
+      { "name": "Pivot", "shape": "tube", "path": [[0, 0.005, -0.029], [0, "$axleY", -0.022]], "radius": 0.005, "segments": 12 },
+      {
+       "name": "Hanger",
+       "shape": "cylinder",
+       "axis": "x",
+       "radius": 0.009,
+       "height": 0.142,
+       "segments": 16,
+       "at": [0, "$axleY", -0.022],
+       "children": [
+        {
+         "name": "AxleNut_L",
+         "shape": "cylinder",
+         "axis": "x",
+         "material": "steel",
+         "radius": 0.006,
+         "height": 0.008,
+         "segments": 6,
+         "at": [0.1, 0, 0],
+         "mirror": "AxleNut_R"
+        },
+        {
+         "name": "Wheel_RL",
+         "mirror": "Wheel_RR",
+         "shape": "cylinder",
+         "axis": "x",
+         "material": "urethane",
+         "radius": "$wheelRadius",
+         "height": 0.032,
+         "bevel": 0.004,
+         "segments": 24,
+         "at": [0.085, 0, 0],
+         "children": [
+          {
+           "name": "Sidewall",
+           "shape": "cylinder",
+           "axis": "x",
+           "material": "teal",
+           "radius": "$wheelRadius * 0.7",
+           "height": 0.001,
+           "segments": 24,
+           "at": [0.0159, 0, 0]
+          },
+          { "name": "Bearing", "shape": "cylinder", "axis": "x", "material": "metal", "radius": 0.011, "height": 0.003, "segments": 20, "at": [0.016, 0, 0] },
+          { "name": "IndexMark", "shape": "box", "material": "urethane", "size": [0.001, "$wheelRadius * 0.17", 0.004], "at": [0.0165, "$wheelRadius * 0.6", 0] }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

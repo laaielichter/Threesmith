@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { findChromium } from "../src/check/browser.js";
 import { capture, contactSheet, formatCapture } from "../src/check/capture.js";
 import { decodePng } from "../src/check/png.js";
+import { buildProgram } from "../src/program.js";
 import { gamePage } from "./run-helpers.js";
 
 const have = !!findChromium();
@@ -19,6 +20,11 @@ renderer.setAnimationLoop((t) => { frame++; ${body} renderer.render(scene, camer
 `;
 
 describe("capture", () => {
+  it("offers --root like the other page commands", () => {
+    const captureCommand = buildProgram().commands.find((c) => c.name() === "capture");
+    expect(captureCommand?.options.map((o) => o.long)).toContain("--root");
+  });
+
   it("puts pictures side by side on a contact sheet", () => {
     const img = { width: 10, height: 5, data: new Uint8Array(200).fill(9) };
     const s = contactSheet([img, img, img, img, img], 10);

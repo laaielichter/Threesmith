@@ -34,6 +34,11 @@ jobs:
       - name: Install Chromium for the browser tests
         run: npx playwright-core install --with-deps chromium
       - run: npm test
+      - name: Check a page in Firefox and WebKit
+        if: matrix.node == 24
+        run: |
+          npx playwright-core install --with-deps firefox webkit
+          xvfb-run -a npx vitest run test/check.test.ts -t "check in"
       - name: Smoke test the CLI and the MCP server
         run: |
           node dist/cli.js --help

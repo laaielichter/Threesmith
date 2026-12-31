@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { colorComponents } from "./color-components.js";
-import { assignedName, buildExports, callArgs, closeOf, esc, legacy, loopBodies, splitTop, usesOf, whole } from "./parse.js";
+import { maskStrings } from "./extra-util.js";
+import { assignedName, buildExports, callArgs, closeOf, esc, legacy, loopBodies, numberLiteral, splitTop, usesOf, whole } from "./parse.js";
 import type { SourceFile } from "./source.js";
 import type { Ctx, Report, Rule } from "./types.js";
 
@@ -36,6 +37,92 @@ function refs(text: string, name: string): { at: number; after: string }[] {
     at: m.index ?? 0,
     after: text.slice((m.index ?? 0) + m[0].length, (m.index ?? 0) + m[0].length + 40),
   }));
+}
+
+/** `{...}` ranges of a file. */
+function braceRanges(text: string): { start: number; end: number }[] {
+  const out: { start: number; end: number }[] = [];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== "{") continue;
+    const end = closeOf(text, i);
+    if (end > i) out.push({ start: i, end });
+  }
+  return out;
+}
+
+/** True when the block opening at `open` is an if/for/while/switch/try/else/catch body, not a function body. */
+function controlBlock(text: string, open: number): boolean {
+  const before = text.slice(Math.max(0, open - 160), open);
+  return /(?:\b(?:if|for|while|switch|catch|with)\s*\([^;{}]*\)|\belse|\btry|\bfinally|\bdo)\s*$/.test(before);
+}
+
+/** Innermost function or callback body that contains `at` (control blocks like if/for are walked through); undefined at the top level. */
+function codeBodyAt(text: string, at: number, blocks = braceRanges(text)): { start: number; end: number } | undefined {
+  const inside = blocks.filter((b) => b.start < at && at < b.end).sort((a, b) => a.end - a.start - (b.end - b.start));
+  for (const b of inside) if (!controlBlock(text, b.start)) return b;
+  return undefined;
+}
+
+/** Body `{...}` of a function or arrow expression starting at `from` in `text`. */
+function functionBodyAt(text: string, from: number): { start: number; end: number } | undefined {
+  const head = /^\s*(?:async\s+)?(?:function\b[^(]{0,80})?(?:\(|([\w$]+)\s*=>)/.exec(text.slice(from, from + 300));
+  if (!head) return undefined;
+  let i = from + head[0].length;
+  if (!head[1]) {
+    const close = closeOf(text, i - 1);
+    if (close < 0) return undefined;
+    i = close + 1;
+  }
+  const open = /^\s*(?::[^={]{0,160})?(?:=>\s*)?\{/.exec(text.slice(i, i + 240));
+  if (!open) return undefined;
+  const start = i + open[0].length - 1;
+  const end = closeOf(text, start);
+  return end < 0 ? undefined : { start, end };
+}
+
+/** Bodies of `function NAME(...) {...}` and `const NAME = (...) => {...}`. */
+function namedBodies(text: string, name: string): { start: number; end: number }[] {
+  const out: { start: number; end: number }[] = [];
+  const n = esc(name);
+  for (const m of text.matchAll(new RegExp(String.raw`function\s+${n}\s*\(`, "g"))) {
+    const b = functionBodyAt(text, m.index ?? 0);
+    if (b) out.push(b);
+  }
+  for (const m of text.matchAll(new RegExp(String.raw`(?:const|let|var)\s+${n}\s*=\s*(?:async\s+)?`, "g"))) {
+    const b = functionBodyAt(text, (m.index ?? 0) + m[0].length);
+    if (b) out.push(b);
+  }
+  return out;
+}
+
+/** Bodies of callbacks passed to addEventListener(...) or assigned to on* properties. */
+function eventHandlerBodies(f: SourceFile): { start: number; end: number }[] {
+  const text = f.text;
+  const out: { start: number; end: number }[] = [];
+  for (const m of text.matchAll(/\baddEventListener\s*\(/g)) {
+    const open = (m.index ?? 0) + m[0].length - 1;
+    const args = callArgs(text, open);
+    if (!args) continue;
+    const cb = splitTop(text.slice(args.start, args.end))[1];
+    if (!cb) continue;
+    const b = functionBodyAt(cb.text, 0);
+    if (b) out.push({ start: args.start + cb.at + b.start, end: args.start + cb.at + b.end });
+    else {
+      const name = /^\s*([\w$]+)\s*$/.exec(cb.text)?.[1];
+      if (name) for (const nb of namedBodies(text, name)) out.push(nb);
+    }
+  }
+  for (const m of text.matchAll(/(?:^|[^\w$.])(?:[\w$]+\.)?on(?:click|pointerdown|pointerup|mousedown|mouseup|wheel|keydown|keyup|resize|input|change|load)\s*=\s*/g)) {
+    const after = (m.index ?? 0) + m[0].length;
+    const rest = text.slice(after, after + 800);
+    const b = functionBodyAt(rest, 0);
+    if (b) out.push({ start: after + b.start, end: after + b.end });
+    else {
+      const name = /^\s*([\w$]+)\s*(?:[;,\n]|$)/.exec(rest)?.[1];
+      if (name) for (const nb of namedBodies(text, name)) out.push(nb);
+    }
+  }
+  return out;
 }
 
 const CONTROLS = "OrbitControls|MapControls|TrackballControls|ArcballControls|FlyControls|FirstPersonControls|TransformControls|PointerLockControls";
@@ -578,6 +665,46 @@ export const SCENE_RULES: Rule[] = [
 
   // ---- camera and depth ----
   {
+    id: "lookat-array",
+    category: "correctness",
+    severity: "error",
+    title: "lookAt() called with an array",
+    message: "Passing an array to lookAt() makes the object's quaternion NaN. A camera can then render a blank scene without throwing an error.",
+    fix: "Pass three numbers or a Vector3, e.g. lookAt( 0, 0, 0 ) or lookAt( new THREE.Vector3() ).",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        if (!f.text.includes("lookAt")) continue;
+        const code = maskStrings(f.text);
+        for (const m of code.matchAll(/\.\s*lookAt\s*\(\s*\[/g)) {
+          const end = closeOf(code, m.index + m[0].length - 1);
+          // The array must be the whole argument. [a, b][i] can be a Vector3.
+          if (end < 0 || !/^\s*(?:,\s*)?\)/.test(code.slice(end + 1))) continue;
+          report(f, m.index + m[0].indexOf("lookAt"));
+        }
+      }
+    },
+  },
+  {
+    id: "camera-fov-radians",
+    category: "correctness",
+    severity: "warn",
+    inCode: true,
+    title: "PerspectiveCamera field of view in radians",
+    message: "PerspectiveCamera takes its field of view in degrees. Math.PI / 3 gives a view of about 1°, so the scene can look empty or enormous.",
+    fix: "Pass 60 for a 60° field of view, or convert radians with THREE.MathUtils.radToDeg( fov ).",
+    check(ctx, report) {
+      for (const c of created(ctx, "PerspectiveCamera")) {
+        const args = callArgs(c.f.text, c.f.text.indexOf("(", c.at));
+        if (!args) continue;
+        const fov = splitTop(c.f.text.slice(args.start, args.end))[0]?.text.trim();
+        if (!fov) continue;
+        const radians = /\bMath\s*\.\s*PI\b/.test(fov) && !/\b(?:180\s*\/|radToDeg\s*\()/.test(fov);
+        const value = Number(fov);
+        if (radians || (Number.isFinite(value) && value < 4)) report(c.f, c.at);
+      }
+    },
+  },
+  {
     id: "camera-aspect-fixed",
     category: "correctness",
     severity: "warn",
@@ -982,6 +1109,71 @@ export const SCENE_RULES: Rule[] = [
     },
   },
   {
+    id: "scale-set-one-number",
+    category: "correctness",
+    severity: "error",
+    title: "Vector3.set() called with one number",
+    message: "Vector3.set() with one number leaves y undefined. The transform matrix then contains NaN and the object can disappear.",
+    fix: "Use scale.setScalar( 2 ) for uniform scale or pass all three coordinates to set( x, y, z ).",
+    check(ctx, report) {
+      const re = new RegExp(String.raw`(?<![\w$])(scale|position)\s*\.\s*set\s*\(\s*${numberLiteral}\s*(?:,\s*)?\)`, "g");
+      for (const f of ctx.three) {
+        if (f.r3f) continue;
+        for (const m of maskStrings(f.text).matchAll(re)) {
+          const value = m[2]!.replace(/\s/g, "");
+          const fix = m[1] === "scale"
+            ? `Use scale.setScalar( ${value} ) for uniform scale or scale.set( x, y, z ) for separate axes.`
+            : `Pass all three coordinates, e.g. position.set( ${value}, 0, 0 ) for a point on the x-axis.`;
+          report(f, m.index + m[0].indexOf("set"), { fix });
+        }
+      }
+    },
+  },
+  {
+    id: "position-set-vector",
+    category: "correctness",
+    severity: "error",
+    title: "Vector passed to position.set()",
+    message: "position.set(x, y, z) stores a lone vector in x and leaves y undefined, so the object disappears.",
+    fix: "Use mesh.position.copy(target) to copy all three coordinates.",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        if (!/\.\s*position\s*\.\s*set\s*\(/.test(f.text)) continue;
+        const code = maskStrings(f.text);
+        const vectors = new Set<string>();
+        // Read assignments and calls in order so a reassigned name stops counting as a vector.
+        for (const m of code.matchAll(/=(?![=>])|\.\s*position\s*\.\s*set\s*\(/g)) {
+          const at = m.index + m[0].length;
+          if (m[0] === "=") {
+            const name = assignedName(code, at);
+            if (!name) continue;
+            const rhs = code.slice(at);
+            const ctor = /^\s*new\s+(?:([\w$]+)\s*\.\s*)?([\w$]+)\s*\(/.exec(rhs);
+            vectors.delete(name);
+            if (ctor) {
+              const isVector = ctor[1] ? f.namespaces.has(ctor[1]) && ctor[2] === "Vector3" : f.named.get(ctor[2]!) === "Vector3";
+              if (!isVector) continue;
+            }
+            const init = ctor ?? /^\s*[\w$]+(?:\s*\.\s*[\w$]+)*\s*\.\s*clone\s*\((?=\s*\))/.exec(rhs);
+            if (!init) continue;
+            // A chained access such as v.clone().x may already be a number.
+            const end = closeOf(code, at + init[0].length - 1);
+            if (end >= 0 && !/^\s*\./.test(code.slice(end + 1))) vectors.add(name);
+            continue;
+          }
+          const end = closeOf(code, at - 1);
+          if (end < 0) continue;
+          const args = splitTop(f.text.slice(at, end));
+          if (args.length !== 1) continue;
+          const arg = args[0]!.text.trim();
+          if (arg.startsWith("...")) continue;
+          if (!vectors.has(arg) && !/\.\s*(?:position|scale)$/.test(arg)) continue;
+          report(f, m.index + m[0].indexOf("set"), { fix: `.position.copy(${arg});` });
+        }
+      }
+    },
+  },
+  {
     id: "rotation-degrees",
     category: "correctness",
     severity: "warn",
@@ -990,13 +1182,23 @@ export const SCENE_RULES: Rule[] = [
     fix: "Use radians: Math.PI / 2 for 90°, or THREE.MathUtils.degToRad( 90 ).",
     check(ctx, report) {
       const deg = String.raw`-?(?:45|90|180|270|360)(?![\d.])`;
+      const degExact = new RegExp(`^\\s*(${deg})\\s*$`);
+      const rad: Record<number, string> = { 45: "Math.PI / 4", 90: "Math.PI / 2", 180: "Math.PI", 270: "Math.PI * 1.5", 360: "Math.PI * 2" };
+      const emit = (f: SourceFile, at: number, d: number) =>
+        report(f, at, { message: `Rotations are in radians; ${d} here is about ${(d / (2 * Math.PI)).toFixed(0)} turns, not ${d} degrees.`, fix: `Use radians: THREE.MathUtils.degToRad( ${d} ) (${rad[d]}).` });
       for (const f of ctx.three) {
         for (const m of f.text.matchAll(new RegExp(String.raw`\.rotation\s*\.\s*[xyz]\s*[-+]?=(?!=)\s*(${deg})|\.rotation\s*\.\s*set\s*\(\s*(?:[^,()]+,\s*){0,2}(${deg})\s*[,)]|\.rotate[XYZ]\s*\(\s*(${deg})\s*\)`, "g"))) {
           // 90 * Math.PI / 180, 180 * (Math.PI / 180), 45 * DEG2RAD: degrees turned into radians right there
           const rest = f.text.slice((m.index ?? 0) + m[0].length - (m[2] !== undefined || m[3] !== undefined ? 1 : 0), (m.index ?? 0) + m[0].length + 4);
           if (/^\s*[*/]/.test(rest)) continue;
-          const d = Math.abs(Number(m[1] ?? m[2] ?? m[3]));
-          report(f, m.index ?? 0, { message: `Rotations are in radians; ${d} here is about ${(d / (2 * Math.PI)).toFixed(0)} turns, not ${d} degrees.`, fix: `Use radians: THREE.MathUtils.degToRad( ${d} ) (${{ 45: "Math.PI / 4", 90: "Math.PI / 2", 180: "Math.PI", 270: "Math.PI * 1.5", 360: "Math.PI * 2" }[d]}).` });
+          emit(f, m.index ?? 0, Math.abs(Number(m[1] ?? m[2] ?? m[3])));
+        }
+        for (const m of f.text.matchAll(/\.(?:setFromAxisAngle|rotateOnAxis|rotateOnWorldAxis)\s*\(/g)) {
+          const a = callArgs(f.text, (m.index ?? 0) + m[0].length - 1);
+          if (!a) continue;
+          const second = splitTop(f.text.slice(a.start, a.end))[1];
+          const hit = second && degExact.exec(second.text);
+          if (hit) emit(f, m.index ?? 0, Math.abs(Number(hit[1])));
         }
       }
     },
@@ -1033,6 +1235,98 @@ export const SCENE_RULES: Rule[] = [
           const close = closeOf(f.text, open);
           const w = close > 0 ? /\blinewidth\s*:\s*(\d*\.?\d+)/.exec(f.text.slice(open, close)) : null;
           if (w && Number(w[1]) > 1) report(f, open + w.index);
+        }
+      }
+    },
+  },
+  {
+    id: "basic-material-lit-option",
+    category: "correctness",
+    severity: "warn",
+    title: "Lit material option on MeshBasicMaterial",
+    message: "MeshBasicMaterial ignores lights, so `roughness`, `metalness` and `emissive` are not valid options and have no effect.",
+    fix: "Use THREE.MeshStandardMaterial if the surface should react to light, or drop the option from MeshBasicMaterial.",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        for (const m of f.text.matchAll(/new\s+(?:[\w$]+\.)?MeshBasicMaterial\s*\(\s*\{/g)) {
+          const open = (m.index ?? 0) + m[0].length - 1;
+          const close = closeOf(f.text, open);
+          if (close < 0) continue;
+          const body = f.text.slice(open + 1, close);
+          for (const part of splitTop(body)) {
+            const hit = /^\s*(roughness|metalness|emissive)\s*:/.exec(part.text);
+            if (!hit) continue;
+            const opt = hit[1] as string;
+            report(f, open + 1 + part.at + hit[0].indexOf(opt), {
+              message: `MeshBasicMaterial ignores lights and has no \`${opt}\` property; three logs a warning and ignores it.`,
+              fix: `Use THREE.MeshStandardMaterial if you want \`${opt}\` to react to light, or remove \`${opt}\` from MeshBasicMaterial.`,
+            });
+          }
+        }
+      }
+    },
+  },
+  {
+    id: "renderer-canvas-selector",
+    category: "correctness",
+    severity: "error",
+    title: "String passed as renderer canvas option",
+    message: "The renderer `canvas` option takes an HTMLCanvasElement, not a selector string; passing a string throws at runtime.",
+    fix: "Pass the DOM element instead: new THREE.WebGLRenderer({ canvas: document.querySelector('#scene') }).",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        for (const m of f.text.matchAll(/new\s+(?:[\w$]+\.)?(WebGLRenderer|WebGPURenderer)\s*\(\s*\{/g)) {
+          const open = (m.index ?? 0) + m[0].length - 1;
+          const close = closeOf(f.text, open);
+          if (close < 0) continue;
+          const body = f.text.slice(open + 1, close);
+          for (const part of splitTop(body)) {
+            const hit = /^\s*canvas\s*:\s*(['"`])/.exec(part.text);
+            if (!hit) continue;
+            const kind = m[1] ?? "WebGLRenderer";
+            report(f, open + 1 + part.at + hit[0].indexOf("canvas"), {
+              fix: `Pass the DOM element instead: new THREE.${kind}({ canvas: document.querySelector('#scene') }).`,
+            });
+          }
+        }
+      }
+    },
+  },
+  {
+    id: "loop-called-not-passed",
+    category: "correctness",
+    severity: "error",
+    title: "Animation loop function called instead of passed",
+    message: "Calling the animation function with `()` runs it immediately and passes its return value (`undefined`) to the loop instead of the function itself.",
+    fix: "Pass the function reference without parentheses: renderer.setAnimationLoop(animate) or requestAnimationFrame(animate).",
+    check(ctx, report) {
+      const returnsNothing = (text: string, name: string): boolean => {
+        const n = esc(name);
+        const decl = new RegExp(
+          String.raw`(?:^|[^\w$.])(?:async\s+)?function\s+${n}\s*\([^)]*\)\s*\{|(?:const|let|var)\s+${n}\s*=\s*(?:async\s+)?(?:function(?:\s+[\w$]+)?\s*\([^)]*\)|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)\s*\{`,
+        ).exec(text);
+        if (!decl) return false;
+        const open = decl.index + decl[0].length - 1;
+        const close = closeOf(text, open);
+        if (close < 0) return false;
+        const body = text.slice(open + 1, close);
+        return !/\breturn[ \t]+(?![;}\r\n])/.test(body);
+      };
+      for (const f of ctx.three) {
+        for (const m of f.text.matchAll(/(?:\.\s*setAnimationLoop|\brequestAnimationFrame)\s*\(/g)) {
+          const a = callArgs(f.text, (m.index ?? 0) + m[0].length - 1);
+          if (!a) continue;
+          const first = splitTop(f.text.slice(a.start, a.end))[0];
+          const call = first && /^\s*([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*$/.exec(first.text);
+          if (!call?.[1] || !returnsNothing(f.text, call[1])) continue;
+          const fn = call[1];
+          const isRaf = m[0].includes("requestAnimationFrame");
+          report(f, m.index ?? 0, {
+            message: isRaf
+              ? `\`requestAnimationFrame(${fn}())\` calls \`${fn}\` immediately instead of scheduling it, which causes a stack overflow.`
+              : `\`setAnimationLoop(${fn}())\` calls \`${fn}\` once immediately and passes \`undefined\` to the loop, so animation never runs.`,
+            fix: isRaf ? `requestAnimationFrame(${fn});` : `renderer.setAnimationLoop(${fn});`,
+          });
         }
       }
     },
@@ -1207,6 +1501,627 @@ export const SCENE_RULES: Rule[] = [
         for (const b of componentBodies(f)) {
           const body = renderOnly(f.text.slice(b.start + 1, b.end));
           for (const m of body.matchAll(heavy)) report(f, b.start + 1 + (m.index ?? 0));
+        }
+      }
+    },
+  },
+  {
+    id: "frame-rate-lerp",
+    category: "performance",
+    severity: "info",
+    title: "Frame-rate dependent lerp in the render loop",
+    message: "A fixed lerp factor in the animation loop catches up twice as fast on a 120 Hz screen as on a 60 Hz one.",
+    fix: "Use a time-based step: camera.position.lerp( target, 1 - Math.exp( -6 * delta ) ). threesmith play --sweep measures frame-rate dependence.",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        for (const b of loopBodies(f)) {
+          const body = f.text.slice(b.start, b.end);
+          const re = /\.(?:lerp|slerp)\s*\(\s*[^,()]+,\s*(\d*\.?\d+)\s*\)|\.lerpVectors\s*\(\s*[^,()]+,\s*[^,()]+,\s*(\d*\.?\d+)\s*\)/g;
+          for (const m of body.matchAll(re)) report(f, b.start + (m.index ?? 0));
+        }
+      }
+    },
+  },
+  {
+    id: "exposure-without-tone-mapping",
+    category: "correctness",
+    severity: "warn",
+    title: "toneMappingExposure without toneMapping",
+    message: "The renderer starts with NoToneMapping, so toneMappingExposure changes nothing until a tone mapping is set.",
+    fix: "renderer.toneMapping = THREE.ACESFilmicToneMapping; before setting toneMappingExposure.",
+    check(ctx, report) {
+      if (/\btoneMapping\s*(?:[:=](?!=)|,)/.test(whole(ctx))) return;
+      if (ctx.three.some((f) => f.r3f)) return; // R3F turns on ACES filmic tone mapping by default
+      for (const f of ctx.three) for (const m of f.text.matchAll(/\.toneMappingExposure\s*=\s*(?!=)/g)) report(f, m.index ?? 0);
+    },
+  },
+  {
+    id: "instances-never-placed",
+    category: "correctness",
+    severity: "warn",
+    title: "InstancedMesh without setMatrixAt",
+    message: "An InstancedMesh starts with every instance matrix identical, so all copies sit on top of each other and look like one.",
+    fix: "Place each instance: for ( let i = 0; i < count; i++ ) mesh.setMatrixAt( i, matrix ); then mesh.instanceMatrix.needsUpdate = true;",
+    check(ctx, report) {
+      if (/\.setMatrixAt\s*\(|\.instanceMatrix\b/.test(whole(ctx))) return;
+      if (/\b(?:ShaderMaterial|NodeMaterial|MeshBasicNodeMaterial|MeshStandardNodeMaterial|MeshPhysicalNodeMaterial)\b|['\"]three\/tsl['\"]/.test(whole(ctx))) return;
+      for (const c of created(ctx, "InstancedMesh")) {
+        if (c.name) {
+          const passed = new RegExp(String.raw`(?<!\.)\b(?!add\b|setMatrixAt\b|setColorAt\b)[A-Za-z_$][\w$]*\s*\([^;]{0,160}(?<![\w$.])${esc(c.name)}(?![\w$])`);
+          if (passed.test(c.f.text) || new RegExp(String.raw`\breturn\s+(?:this\.)?${esc(c.name)}(?![\w$])`).test(c.f.text)) continue;
+        }
+        report(c.f, c.at);
+      }
+    },
+  },
+  {
+    id: "second-animation-loop",
+    category: "performance",
+    severity: "warn",
+    title: "Animation loop started again in an event handler",
+    message: "This function requests its own next frame, so every call starts another loop; after a few clicks the game runs several times as fast and uses several times the power.",
+    fix: "Start the loop once, and in the handler cancel the old frame first: cancelAnimationFrame( frame ); animate(); (or only restart if it is not already running).",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        const selfLoops = new Set<string>();
+        for (const m of f.text.matchAll(/function\s+([\w$]+)\s*\([^)]{0,200}\)\s*\{/g)) {
+          const open = (m.index ?? 0) + m[0].length - 1;
+          const close = closeOf(f.text, open);
+          const name = m[1] as string;
+          if (close > 0 && new RegExp(String.raw`requestAnimationFrame\s*\(\s*${esc(name)}\s*\)`).test(f.text.slice(open, close))) selfLoops.add(name);
+        }
+        for (const name of selfLoops) {
+          for (const h of f.text.matchAll(/addEventListener\s*\(/g)) {
+            const open = (h.index ?? 0) + h[0].length - 1;
+            const close = closeOf(f.text, open);
+            if (close < 0) continue;
+            const handler = f.text.slice(open + 1, close);
+            if (/\bcancelAnimationFrame\s*\(/.test(handler)) continue;
+            const call = new RegExp(String.raw`(?<![\w$.])${esc(name)}\s*\(`).exec(handler);
+            if (call) report(f, open + 1 + call.index);
+          }
+        }
+      }
+    },
+  },
+  {
+    id: "keydown-movement",
+    category: "correctness",
+    severity: "info",
+    title: "Movement inside a keydown handler",
+    message: "The keyboard repeats at its own pace, so moving in a keydown handler gives jerky steps and only one key at a time.",
+    fix: "Track pressed keys (keys.add( e.code ) on keydown, delete on keyup) and move every frame with delta in setAnimationLoop (see docs/games.md).",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        for (const m of f.text.matchAll(/addEventListener\s*\(\s*['"]keydown['"]\s*,/g)) {
+          const open = (m.index ?? 0) + m[0].indexOf("(");
+          const close = closeOf(f.text, open);
+          if (close < 0) continue;
+          const body = f.text.slice(open + 1, close);
+          if (/\brepeat\b/.test(body)) continue;
+          const re = /(?:\.(?:position|rotation)\s*\.\s*[xyz]\s*[-+]?=\s*|\.translate[XYZ]?\s*\(\s*)(-?\d*\.\d+)\b/g;
+          for (const mm of body.matchAll(re)) report(f, open + 1 + (mm.index ?? 0));
+        }
+      }
+    },
+  },
+  {
+    id: "composer-no-render-pass",
+    category: "correctness",
+    severity: "error",
+    title: "EffectComposer without a RenderPass",
+    message: "The composer only runs its passes; without one that draws the scene, the effects work on an empty picture and the page is black.",
+    fix: "composer.addPass( new RenderPass( scene, camera ) ); as the first pass (import { RenderPass } from 'three/addons/postprocessing/RenderPass.js').",
+    check(ctx, report) {
+      if (/\b(?:RenderPass|SSAARenderPass|TAARenderPass|RenderPixelatedPass|TexturePass)\b/.test(whole(ctx))) return;
+      for (const c of created(ctx, "EffectComposer")) if (/from\s+['"]three\/(?:addons|examples\/jsm)\/postprocessing\/EffectComposer\.js['"]/.test(c.f.text)) report(c.f, c.at);
+    },
+  },
+  {
+    id: "screenshot-empty",
+    category: "correctness",
+    severity: "warn",
+    title: "Canvas read back without a fresh render",
+    message: "After a frame is shown the browser may clear the drawing buffer, so toDataURL() / toBlob() can capture an empty picture.",
+    fix: "Render in the same handler first ( renderer.render( scene, camera ) ) before reading the canvas, or create the renderer with preserveDrawingBuffer: true.",
+    check(ctx, report) {
+      if (/preserveDrawingBuffer\s*:\s*true/.test(whole(ctx))) return;
+      for (const f of ctx.three) {
+        for (const m of f.text.matchAll(/\.domElement\s*\.\s*(?:toDataURL|toBlob)\s*\(/g)) {
+          const at = m.index ?? 0;
+          let depth = 0;
+          let open = -1;
+          for (let i = at - 1; i >= 0; i--) {
+            const c = f.text[i];
+            if (c === "}") depth++;
+            else if (c === "{") {
+              if (depth === 0) { open = i; break; }
+              depth--;
+            }
+          }
+          const before = open >= 0 ? f.text.slice(open + 1, at) : f.text.slice(0, at);
+          if (/\.render\s*\(|\.renderAsync\s*\(/.test(before)) continue;
+          report(f, at);
+        }
+      }
+    },
+  },
+  {
+    id: "remove-while-iterating",
+    category: "correctness",
+    severity: "warn",
+    title: "Children removed while iterating over them",
+    message: "Removing from the live children array while walking it skips every second object (and inside traverse it throws).",
+    fix: "Use scene.clear(), copy first ( [...level.children].forEach(...) ), or go backwards from children.length - 1.",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        const text = f.text;
+        for (const m of text.matchAll(/\b([\w$]+)\s*\.\s*children\s*\.\s*forEach\s*\(/g)) {
+          const open = (m.index ?? 0) + m[0].length - 1;
+          const close = closeOf(text, open);
+          if (close < 0) continue;
+          if (new RegExp(String.raw`\b${esc(m[1] as string)}\s*\.\s*remove\s*\(`).test(text.slice(open + 1, close))) report(f, m.index ?? 0);
+        }
+        for (const m of text.matchAll(/\bfor\s*\(\s*(?:const|let|var)\s+([\w$]+)\s+of\s+([\w$]+)\s*\.\s*children\s*\)/g)) {
+          const after = text.slice((m.index ?? 0) + m[0].length, (m.index ?? 0) + m[0].length + 240);
+          if (new RegExp(String.raw`\b${esc(m[2] as string)}\s*\.\s*remove\s*\(\s*${esc(m[1] as string)}\s*\)`).test(after)) report(f, m.index ?? 0);
+        }
+        for (const m of text.matchAll(/\.\s*traverse\s*\(/g)) {
+          const open = (m.index ?? 0) + m[0].length - 1;
+          const close = closeOf(text, open);
+          if (close > 0 && /\.\s*remove\s*\(/.test(text.slice(open + 1, close))) report(f, m.index ?? 0);
+        }
+      }
+    },
+  },
+  {
+    id: "physical-only-option",
+    category: "correctness",
+    severity: "warn",
+    title: "MeshStandardMaterial with an option only MeshPhysicalMaterial has",
+    message: "transmission, clearcoat, ior, thickness, sheen, iridescence, attenuationColor, specularIntensity, dispersion and anisotropy belong to MeshPhysicalMaterial; three warns that the property is not on MeshStandardMaterial.",
+    fix: "Use new THREE.MeshPhysicalMaterial({ ... }) instead of MeshStandardMaterial (one word).",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        for (const m of f.text.matchAll(/new\s+(?:[\w$]+\.)?MeshStandardMaterial\s*\(/g)) {
+          const a = callArgs(f.text, (m.index ?? 0) + m[0].length - 1);
+          if (!a) continue;
+          const arg = f.text.slice(a.start, a.end);
+          if (/\b(?:transmission|clearcoat|ior|thickness|sheen|iridescence|attenuationColor|specularIntensity|dispersion|anisotropy)\s*:/.test(arg)) report(f, m.index ?? 0);
+        }
+      }
+    },
+  },
+  {
+    id: "position-alias",
+    category: "correctness",
+    severity: "warn",
+    title: "Saved a live vector reference instead of a copy",
+    message: "const start = mesh.position stores the same object, not a copy: when the mesh moves, start moves too, so copying it back does nothing.",
+    fix: "const start = mesh.position.clone(); (the same for rotation, scale and quaternion).",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        const text = f.text;
+        for (const m of text.matchAll(/\b(?:const|let|var)\s+([\w$]+)\s*=\s*([\w$]+)\s*\.\s*(position|rotation|scale|quaternion)\s*(?=[;\n])/g)) {
+          const name = m[1] as string, obj = m[2] as string, prop = m[3] as string;
+          const back = new RegExp(String.raw`\b${esc(obj)}\s*\.\s*${prop}\s*\.\s*copy\s*\(\s*${esc(name)}\s*\)`);
+          if (back.test(text)) report(f, m.index ?? 0);
+        }
+      }
+    },
+  },
+  {
+    id: "alphamap-without-transparent",
+    category: "correctness",
+    severity: "warn",
+    title: "alphaMap without transparent, alphaTest or alphaHash",
+    message: "An opaque material writes alpha 1, so the holes of the alphaMap are drawn solid.",
+    fix: "Add transparent: true (or alphaTest: 0.5, or alphaHash: true) to the material options.",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        for (const m of f.text.matchAll(/new\s+(?:[\w$]+\.)?Mesh\w*Material\s*\(/g)) {
+          const a = callArgs(f.text, (m.index ?? 0) + m[0].length - 1);
+          if (!a) continue;
+          const arg = f.text.slice(a.start, a.end);
+          if (!/\balphaMap\s*:/.test(arg)) continue;
+          if (/\btransparent\s*:\s*true|\balphaTest\s*:|\balphaHash\s*:\s*true/.test(arg)) continue;
+          const name = assignedName(f.text, m.index ?? 0);
+          if (name && new RegExp(String.raw`\b${esc(name)}\s*\.\s*(?:transparent\s*=\s*true|alphaTest\s*=|alphaHash\s*=\s*true)`).test(f.text)) continue;
+          report(f, m.index ?? 0);
+        }
+      }
+    },
+  },
+  {
+    id: "opacity-without-transparent",
+    category: "correctness",
+    severity: "warn",
+    title: "opacity below 1 without transparent: true",
+    message: "Without transparent: true the material is drawn in the opaque pass with blending off, so opacity does nothing.",
+    fix: "Add transparent: true to the material options (or use alphaTest for a cutout, alphaHash: true for a stochastic look).",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        for (const m of f.text.matchAll(/new\s+(?:[\w$]+\.)?Mesh\w*Material\s*\(/g)) {
+          const a = callArgs(f.text, (m.index ?? 0) + m[0].length - 1);
+          if (!a) continue;
+          const arg = f.text.slice(a.start, a.end);
+          const op = /\bopacity\s*:\s*([0-9]*\.?[0-9]+)\b/.exec(arg);
+          if (!op) continue;
+          if (!(Number(op[1]) < 1)) continue;
+          if (/\btransparent\s*:\s*true|\balphaHash\s*:\s*true/.test(arg)) continue;
+          const name = assignedName(f.text, m.index ?? 0);
+          if (name && new RegExp(String.raw`\b${esc(name)}\s*\.\s*transparent\s*=\s*true`).test(f.text)) continue;
+          report(f, m.index ?? 0);
+        }
+      }
+    },
+  },
+  {
+    id: "extrude-amount-option",
+    category: "correctness",
+    severity: "warn",
+    title: "ExtrudeGeometry option amount does not exist",
+    message: "ExtrudeGeometry has no amount option (that is the ExtrudeGeometry of other libraries); it reads depth, so the shape gets the default depth of 1.",
+    fix: "Use depth: 5 instead of amount: 5.",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        for (const m of f.text.matchAll(/new\s+(?:[\w$]+\.)?ExtrudeGeometry\s*\(/g)) {
+          const a = callArgs(f.text, (m.index ?? 0) + m[0].length - 1);
+          if (!a) continue;
+          const parts = splitTop(f.text.slice(a.start, a.end));
+          if (parts.length < 2) continue;
+          const opt = (parts[1]?.text ?? "").trim();
+          if (/\bamount\s*:/.test(opt)) { report(f, m.index ?? 0); continue; }
+          const idm = /^([\w$]+)$/.exec(opt);
+          if (!idm) continue;
+          const decl = new RegExp(String.raw`\b(?:const|let|var)\s+${esc(idm[1] as string)}\s*(?::[^=]{0,60})?=\s*\{([\s\S]*?)\}`).exec(f.text);
+          if (decl && /\bamount\s*:/.test(decl[1] ?? "")) report(f, m.index ?? 0);
+        }
+      }
+    },
+  },
+  {
+    id: "color-string-no-hash",
+    category: "correctness",
+    severity: "warn",
+    title: "Color string without #",
+    message: "THREE.Color reads a string without # or 0x as a CSS colour name, warns Unknown color and leaves the colour white.",
+    fix: "Add #: '#ff0000' (or pass the number 0xff0000).",
+    check(ctx, report) {
+      const v = String.raw`(['"])((?:0[xX][0-9a-fA-F]+)|(?:[0-9a-fA-F]{6}))\1`;
+      const res = [
+        new RegExp(String.raw`\b(?:color|emissive|background)\s*:\s*${v}`, "g"),
+        new RegExp(String.raw`new\s+(?:[\w$]+\.)?Color\s*\(\s*${v}`, "g"),
+        new RegExp(String.raw`\.color\s*\.\s*set\s*\(\s*${v}`, "g"),
+      ];
+      for (const f of ctx.three) for (const re of res) for (const m of f.text.matchAll(re)) report(f, m.index ?? 0);
+    },
+  },
+  {
+    id: "raycast-hit-unchecked",
+    category: "correctness",
+    severity: "warn",
+    title: "Raycast hit used without checking for an empty list",
+    message: "intersectObjects returns an empty array when nothing is hit, so hits[0].object throws Cannot read properties of undefined on a click into empty space.",
+    fix: "Check first: if (hits.length > 0) hits[0].object... or use hits[0]?.point.",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        const vars = new Set<string>();
+        for (const m of f.text.matchAll(/\b(?:const|let|var)\s+([\w$]+)\s*=\s*[\w$.]+\.intersect\w*\s*\(/g)) vars.add(m[1] as string);
+        for (const v of vars) {
+          const e = esc(v);
+          if (new RegExp(String.raw`\b${e}\s*\.\s*length\b|\b${e}\s*\[\s*0\s*\]\s*\?\.|if\s*\(\s*${e}\s*\[\s*0\s*\]\s*\)|\bconst\s*\[\s*[\w$]+\s*\]\s*=\s*${e}\b`).test(f.text)) continue;
+          for (const m of f.text.matchAll(new RegExp(String.raw`\b${e}\s*\[\s*0\s*\]\s*\.`, "g"))) report(f, m.index ?? 0);
+        }
+      }
+    },
+  },
+  {
+    id: "shader-fog-uniforms",
+    category: "correctness",
+    severity: "warn",
+    title: "ShaderMaterial with fog: true but no fog uniforms",
+    message: "With scene.fog set, three writes uniforms.fogColor.value; a fog ShaderMaterial without UniformsLib.fog (or fogColor, fogDensity, fogNear and fogFar) throws on the first frame.",
+    fix: "uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { ...your uniforms }]) (or add fogColor, fogDensity, fogNear and fogFar yourself).",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        for (const m of f.text.matchAll(/new\s+(?:[\w$]+\.)?ShaderMaterial\s*\(/g)) {
+          const a = callArgs(f.text, (m.index ?? 0) + m[0].length - 1);
+          if (!a) continue;
+          const arg = f.text.slice(a.start, a.end);
+          if (!/\bfog\s*:\s*true/.test(arg)) continue;
+          const um = /\buniforms\s*:\s*([\w$]+)/.exec(arg);
+          let utext = arg;
+          if (um) {
+            const decl = new RegExp(String.raw`\b(?:const|let|var)\s+${esc(um[1] as string)}\s*(?::[^=]{0,60})?=\s*([\s\S]*?;)`).exec(f.text);
+            if (!decl) continue;
+            utext = decl[1] ?? "";
+          }
+          if (/UniformsLib\s*\.\s*fog|\bfogColor\b/.test(utext)) continue;
+          report(f, m.index ?? 0);
+        }
+      }
+    },
+  },
+  {
+    id: "normal-map-srgb",
+    category: "color",
+    severity: "warn",
+    title: "A data map with SRGBColorSpace",
+    message: "Normal, roughness, metalness, AO, displacement and bump maps hold numbers, not colours; SRGBColorSpace makes three convert them, so lighting looks wrong.",
+    fix: "Leave data maps at THREE.NoColorSpace; only colour maps (map, emissiveMap) get SRGBColorSpace.",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        for (const m of f.text.matchAll(/\b(?:normalMap|roughnessMap|metalnessMap|aoMap|displacementMap|bumpMap)\s*:\s*([\w$]+)/g)) {
+          const e = esc(m[1] as string);
+          const re = new RegExp(String.raw`\b${e}\s*\.\s*colorSpace\s*=\s*(?:THREE\s*\.\s*)?SRGBColorSpace`, "g");
+          for (const c of f.text.matchAll(re)) report(f, c.index ?? 0);
+        }
+      }
+    },
+  },
+  {
+    id: "texture-repeat-no-wrap",
+    category: "correctness",
+    severity: "warn",
+    title: "texture.repeat > 1 without RepeatWrapping",
+    message: "Textures default to ClampToEdgeWrapping, so the edge row of pixels is stretched over the rest instead of the image repeating.",
+    fix: "Set texture.wrapS = texture.wrapT = THREE.RepeatWrapping (or MirroredRepeatWrapping) next to the repeat.",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        for (const m of f.text.matchAll(/\b([\w$]+)\s*\.\s*repeat\s*\.\s*set\s*\(([^)]*)\)/g)) {
+          const v = m[1] as string;
+          const nums = (m[2] ?? "").split(",").map((x) => Number(x.trim())).filter((n) => !Number.isNaN(n));
+          if (!nums.some((n) => n > 1)) continue;
+          const e = esc(v);
+          const reS = new RegExp(String.raw`\b${e}\s*\.\s*wrapS[^\n;]*?(?:Mirrored)?RepeatWrapping|wrapS\s*:\s*(?:THREE\s*\.\s*)?(?:Mirrored)?RepeatWrapping`);
+          const reT = new RegExp(String.raw`\b${e}\s*\.\s*wrapT[^\n;]*?(?:Mirrored)?RepeatWrapping|wrapT\s*:\s*(?:THREE\s*\.\s*)?(?:Mirrored)?RepeatWrapping`);
+          if (reS.test(f.text) && reT.test(f.text)) continue;
+          report(f, m.index ?? 0);
+        }
+      }
+    },
+  },
+  {
+    id: "canvas-texture-color-space",
+    category: "color",
+    severity: "warn",
+    title: "Canvas or video texture used as a color map without colorSpace",
+    message: "What you draw on a canvas and what plays in a video is sRGB; without colorSpace = THREE.SRGBColorSpace on the texture, colors and text look washed out.",
+    fix: "texture.colorSpace = THREE.SRGBColorSpace; (only for color maps; roughness, alpha and other data maps stay as they are).",
+    introducedIn: 152,
+    check(ctx, report) {
+      if (ctx.three.some((f) => f.r3f)) return;
+      for (const f of ctx.three) {
+        const text = f.text;
+        for (const m of text.matchAll(/\b(?:const|let|var)\s+([\w$]+)\s*=\s*new\s+(?:[\w$]+\.)?(?:CanvasTexture|VideoTexture)\s*\(/g)) {
+          const name = m[1] as string;
+          if (new RegExp(String.raw`\b${esc(name)}\s*\.\s*colorSpace\s*=`).test(text)) continue;
+          const used = new RegExp(String.raw`\b(?:map|emissiveMap)\s*:\s*${esc(name)}\b|\.\s*(?:map|emissiveMap)\s*=(?!=)\s*${esc(name)}\b`).test(text);
+          if (used) report(f, m.index ?? 0);
+        }
+      }
+    },
+  },
+  {
+    id: "video-texture-autoplay",
+    category: "correctness",
+    severity: "warn",
+    title: "VideoTexture auto-plays a video without muted and playsInline",
+    message: "Browsers block a video with sound that starts by itself, and iPhones open it full screen, so the texture stays black.",
+    fix: "Before video.play(): video.muted = true; video.playsInline = true; (or call play() inside a click handler).",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        const text = f.text;
+        for (const m of text.matchAll(/\b(?:const|let|var)\s+([\w$]+)\s*=\s*document\s*\.\s*createElement\s*\(\s*['"]video['"]\s*\)/g)) {
+          const name = m[1] as string;
+          const tex = new RegExp(String.raw`new\s+(?:[\w$]+\.)?VideoTexture\s*\(\s*${esc(name)}\b`).exec(text);
+          if (!tex) continue;
+          const plays = [...text.matchAll(new RegExp(String.raw`\b${esc(name)}\s*\.\s*play\s*\(\s*\)`, "g"))];
+          if (!plays.length) continue;
+          const handlers: { start: number; end: number }[] = [];
+          for (const h of text.matchAll(/addEventListener\s*\(/g)) {
+            const open = (h.index ?? 0) + h[0].length - 1;
+            const close = closeOf(text, open);
+            if (close > 0) handlers.push({ start: open, end: close });
+          }
+          const inHandler = (at: number) => handlers.some((h) => at > h.start && at < h.end);
+          if (!plays.some((p) => !inHandler(p.index ?? 0))) continue;
+          const muted = new RegExp(String.raw`\b${esc(name)}\s*\.\s*muted\s*=\s*true`).test(text) || /setAttribute\s*\(\s*['"]muted['"]/.test(text);
+          const inline = new RegExp(String.raw`\b${esc(name)}\s*\.\s*playsInline\s*=\s*true`).test(text) || /setAttribute\s*\(\s*['"]playsinline['"]/.test(text);
+          if (!muted || !inline) report(f, tex.index ?? 0);
+        }
+      }
+    },
+  },
+  {
+    id: "cast-shadow-on-group",
+    category: "correctness",
+    severity: "warn",
+    title: "castShadow set on a Group or loaded model",
+    message: "castShadow and receiveShadow are not passed on to children: a Group draws nothing itself, so the loaded model casts no shadow.",
+    fix: "gltf.scene.traverse( ( o ) => { if ( o.isMesh ) o.castShadow = true; } );",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        const text = f.text;
+        for (const m of text.matchAll(/\bgltf\s*\.\s*scene\s*\.\s*(?:castShadow|receiveShadow)\s*=\s*true/g)) report(f, m.index ?? 0);
+        for (const g of text.matchAll(/\b(?:const|let|var)\s+([\w$]+)\s*=\s*new\s+(?:[\w$]+\.)?Group\s*\(/g)) {
+          const name = g[1] as string;
+          const set = new RegExp(String.raw`\b${esc(name)}\s*\.\s*(?:castShadow|receiveShadow)\s*=\s*true`).exec(text);
+          if (set) report(f, set.index ?? 0);
+        }
+      }
+    },
+  },
+
+  // ---- mixer time ----
+  {
+    id: "mixer-milliseconds",
+    category: "correctness",
+    severity: "warn",
+    title: "mixer.update() given milliseconds instead of seconds",
+    message: "AnimationMixer.update(delta) takes seconds; the animation-loop callback parameter is a timestamp in milliseconds, so passing it makes the animation jump to its end.",
+    fix: "Pass a delta in seconds: mixer.update( timer.getDelta() ) or mixer.update( clock.getDelta() ).",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        const text = f.text;
+        const mixers = new Set(created({ ...ctx, three: [f] }, "AnimationMixer").flatMap((c) => (c.name ? [c.name] : [])));
+        const check = (body: string, param: string, offset: number): void => {
+          for (const m of body.matchAll(/\.\s*update\s*\(\s*([\w$]+)\s*\)/g)) {
+            if (m[1] !== param) continue;
+            const before = body.slice(Math.max(0, (m.index ?? 0) - 80), m.index ?? 0);
+            const recv = /([\w$]+)\s*$/.exec(before)?.[1];
+            if (!recv || !mixers.has(recv)) continue;
+            report(f, offset + (m.index ?? 0));
+          }
+        };
+        for (const m of text.matchAll(/setAnimationLoop\s*\(\s*(?:async\s+)?(?:function\s*[\w$]*\s*)?\(\s*([\w$]+)[^)]*\)\s*(?:=>\s*)?\{|setAnimationLoop\s*\(\s*([\w$]+)\s*=>\s*\{/g)) {
+          const open = (m.index ?? 0) + m[0].length - 1;
+          const close = closeOf(text, open);
+          if (close < 0) continue;
+          check(text.slice(open, close), (m[1] ?? m[2]) as string, open);
+        }
+        for (const m of text.matchAll(/setAnimationLoop\s*\(\s*([\w$]+)\s*\)/g)) {
+          const name = m[1] as string;
+          for (const d of text.matchAll(new RegExp(String.raw`function\s+${esc(name)}\s*\(\s*([\w$]+)[^)]*\)\s*\{`, "g"))) {
+            const open = (d.index ?? 0) + d[0].length - 1;
+            const close = closeOf(text, open);
+            if (close > 0) check(text.slice(open, close), d[1] as string, open);
+          }
+        }
+      }
+    },
+  },
+
+  // ---- loader return values ----
+  {
+    id: "loader-return-value",
+    category: "correctness",
+    severity: "error",
+    title: "Loader.load() return value used as the model",
+    message: "GLTFLoader, FBXLoader, OBJLoader, STLLoader, PLYLoader and FontLoader load() return nothing; the model arrives in the callback (or use loadAsync).",
+    fix: "Use the callback: loader.load( '/robot.glb', ( gltf ) => { scene.add( gltf.scene ); } ); or await loader.loadAsync( '/robot.glb' ).",
+    check(ctx, report) {
+      const VOID_LOADERS = "GLTFLoader|FBXLoader|OBJLoader|STLLoader|PLYLoader|FontLoader";
+      for (const f of ctx.three) {
+        const text = f.text;
+        const loaderNames = new Set(created({ ...ctx, three: [f] }, VOID_LOADERS).flatMap((c) => (c.name ? [c.name] : [])));
+        const recv = [...loaderNames].map(esc).concat(String.raw`new\s+(?:[\w$]+\.)?(?:${VOID_LOADERS})\s*\([^)]*\)`).join("|");
+        const re = new RegExp(String.raw`(?:=|\breturn)\s*(?:await\s+)?(?:${recv})\s*\.\s*load\s*\(`, "g");
+        for (const m of text.matchAll(re)) report(f, m.index ?? 0);
+      }
+    },
+  },
+
+  // ---- matrixAutoUpdate ----
+  {
+    id: "matrix-auto-update-off",
+    category: "correctness",
+    severity: "warn",
+    title: "Object moved with matrixAutoUpdate = false",
+    message: "With matrixAutoUpdate off, changes to position, rotation or scale do not show until updateMatrix() is called.",
+    fix: "Call rock.updateMatrix(); after moving it (or leave matrixAutoUpdate on when the object moves).",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        const text = f.text;
+        for (const m of text.matchAll(/([\w$]+)\s*\.\s*matrixAutoUpdate\s*=\s*false/g)) {
+          const name = m[1] as string;
+          const n = esc(name);
+          const base = (m.index ?? 0) + m[0].length;
+          const rest = text.slice(base);
+          const mv = new RegExp(String.raw`\b${n}\s*\.\s*(?:position|rotation|scale|quaternion)\s*(?:\.\s*(?:set|copy|add|sub|setScalar|multiplyScalar|setFromEuler|setFromQuaternion|setFromAxisAngle)\s*\(|\s*\.\s*[xyz]\s*[-+*/]?=(?!=)|\s*=(?!=))|\b${n}\s*\.\s*(?:translate[XYZ]?|rotate[XYZ]?|lookAt)\s*\(`, "g");
+          const move = mv.exec(rest);
+          if (!move) continue;
+          const after = rest.slice((move.index ?? 0) + move[0].length);
+          if (new RegExp(String.raw`\b${n}\s*\.\s*updateMatrix\s*\(`).test(after)) continue;
+          report(f, base + (move.index ?? 0));
+        }
+      }
+    },
+  },
+
+  // ---- raycasting a model ----
+  {
+    id: "raycast-not-recursive",
+    category: "correctness",
+    severity: "warn",
+    title: "intersectObject() on a model with recursive = false",
+    message: "A loaded model (or a Group) holds its meshes as children; intersectObject( object, false ) checks only the group itself, so the ray never hits the model.",
+    fix: "Leave the recursive argument out: raycaster.intersectObject( robot ).",
+    check(ctx, report) {
+      const GROUP = "Group|FBXLoader|ColladaLoader";
+      for (const f of ctx.three) {
+        const text = f.text;
+        const groups = new Set<string>();
+        for (const m of text.matchAll(/(?:const|let|var)\s+([\w$]+)\s*=\s*[^;\n]{0,200}?\.\s*scene\b/g)) if (m[1] && m[1] !== "scene") groups.add(m[1]);
+        for (const c of created({ ...ctx, three: [f] }, GROUP)) if (c.name) groups.add(c.name);
+        for (const m of text.matchAll(/new\s+(?:[\w$]+\.)?(?:FBXLoader|ColladaLoader)\s*\([^)]{0,200}\)\s*\.\s*load\s*\([^;]{0,400}?\(\s*([\w$]+)\s*\)\s*=>/g)) if (m[1]) groups.add(m[1]);
+        for (const m of text.matchAll(/\.\s*intersectObject\s*\(\s*([\w$]+)\s*,\s*false\s*\)/g)) {
+          if (m[1] && groups.has(m[1])) report(f, m.index ?? 0);
+        }
+      }
+    },
+  },
+
+  // ---- cameras ----
+  {
+    id: "projection-not-updated",
+    category: "correctness",
+    severity: "warn",
+    title: "Camera projection changed without updateProjectionMatrix()",
+    message: "Changing `fov`, `zoom`, `near` or `far` after the camera is made only takes effect after `camera.updateProjectionMatrix()`.",
+    fix: "After the change, in the same handler or function: camera.updateProjectionMatrix();",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        if (f.r3f) continue;
+        const ranges = braceRanges(f.text);
+        const cams = new Set<string>();
+        for (const m of f.text.matchAll(new RegExp(String.raw`(?:const|let|var)\s+([\w$]+)\s*(?::[^=]{0,60})?=\s*new\s+(?:[\w$]+\.)*\w*Camera\s*\(`, "g"))) cams.add(m[1] as string);
+        for (const m of f.text.matchAll(new RegExp(String.raw`(?:this\.)?([\w$]+)\s*=\s*new\s+(?:[\w$]+\.)*\w*Camera\s*\(`, "g"))) cams.add(m[1] as string);
+        const re = /((?:this\.)?[\w$]+(?:\.[\w$]+)*)\s*\.\s*(fov|zoom|near|far)\s*(?:\+=|-=|\*=|=)(?!=)/g;
+        for (const m of f.text.matchAll(re)) {
+          const recv = m[1] as string;
+          const prop = m[2] as string;
+          if (/(?:^|\.)shadow\s*\.\s*camera$/.test(recv)) continue; // shadow-camera-not-updated reports those
+          const bare = recv.replace(/^this\./, "");
+          if (!/[\w$]*(?:camera|cam\d*)$/i.test(bare) && !cams.has(recv) && !cams.has(bare)) continue;
+          const at = (m.index ?? 0) + m[0].indexOf(prop);
+          const body = codeBodyAt(f.text, at, ranges);
+          if (!body) continue; // set once at the top level while building the camera
+          if (/\.\s*updateProjectionMatrix\s*\(/.test(f.text.slice(at, body.end + 1))) continue;
+          report(f, at, {
+            message: `\`${recv}.${prop}\` changes the camera, but \`${recv}.updateProjectionMatrix()\` is not called in this function, so the picture does not change.`,
+            fix: `${recv}.updateProjectionMatrix(); after changing ${prop}.`,
+          });
+        }
+      }
+    },
+  },
+  // ---- cameras ----
+  {
+    id: "shadow-camera-not-updated",
+    category: "correctness",
+    severity: "warn",
+    title: "Shadow camera changed after the first frame without updateProjectionMatrix()",
+    message: "A shadow camera's `left`/`right`/`top`/`bottom`/`near`/`far` changed in an event handler or the render loop only takes effect after `light.shadow.camera.updateProjectionMatrix()`.",
+    fix: "After the shadow camera change: light.shadow.camera.updateProjectionMatrix();",
+    check(ctx, report) {
+      for (const f of ctx.three) {
+        if (f.r3f) continue;
+        const bodies = [...eventHandlerBodies(f), ...loopBodies(f)];
+        for (const b of bodies) {
+          const seg = f.text.slice(b.start, b.end + 1);
+          const re = /((?:[\w$]+\.)*shadow\s*\.\s*camera)\s*\.\s*(left|right|top|bottom|near|far)\s*(?:\+=|-=|\*=|=)(?!=)/g;
+          for (const m of seg.matchAll(re)) {
+            const after = seg.slice((m.index ?? 0) + m[0].length);
+            if (/\.\s*updateProjectionMatrix\s*\(/.test(after)) continue;
+            const at = b.start + (m.index ?? 0) + m[0].indexOf(m[2] as string);
+            report(f, at, {
+              message: `\`${m[1]}.${m[2]}\` changes the shadow camera after the first frame, but \`${m[1]}.updateProjectionMatrix()\` is not called, so the shadow map does not change.`,
+              fix: `${m[1]}.updateProjectionMatrix(); after the change.`,
+            });
+            break;
+          }
         }
       }
     },

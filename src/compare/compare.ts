@@ -10,7 +10,10 @@ import type { PlayStep } from "../check/steps.js";
 import { round, signed } from "../check/util.js";
 import { migrations, type MigrationKind } from "../migrate/data.js";
 import { migratePlan } from "../migrate/migrate.js";
+import { webgpuReadiness, type ReadinessItem } from "../migrate/webgpu.js";
+import { collect } from "../review/source.js";
 import { obtainRelease, type Release } from "./releases.js";
+import { assertWebgpuBuild, BACKEND_EVAL, type RendererSwap } from "./renderer.js";
 import { makeStateDir } from "../project/journal.js";
 
 /**
@@ -20,11 +23,16 @@ import { makeStateDir } from "../project/journal.js";
  * console. The two captures are compared, and each change is annotated with the migration entries
  * (data/migrations) of the releases in between that explain it: first the ones that match this code, then, for a
  * console message, any entry that names the same API. A change that no entry explains is a probable regression.
+ *
+ * With `renderer`, both runs use one release and differ in what draws them (see renderer.ts); a change is then
+ * explained by what the WebGPU readiness of three_migrate finds in this code.
  */
 
 export interface CompareOptions extends PageOptions {
   /** The release to compare with: r186, 0.186.1, next, previous, latest, or a folder with a three package. */
-  with: string;
+  with?: string;
+  /** Instead of `with`: compare WebGLRenderer with this renderer, both on the `base` release. */
+  renderer?: RendererSwap;
   /** The release of the first run. Default "installed". */
   base?: string;
   /** Milliseconds (frames, under the deterministic clock) before the capture. Default 1500. */
@@ -53,6 +61,8 @@ export interface Capture {
   version: string;
   release: number;
   source: Release["source"];
+  /** With `renderer`: what drew the page ("WebGL", "WebGPU", or "WebGPURenderer on WebGL 2" when it fell back). */
+  drawnBy?: string;
   /** The revision the page reported (window.__THREE__). */
   revision: string | null;
   /** The three files served from this release. */
@@ -78,6 +88,8 @@ export interface Explanation {
   source: string;
   /** The entry matches this code (three_migrate found it), not only the API in the message. */
   inCode: boolean;
+  /** With `renderer`: where in this code (file:line). */
+  at?: string;
 }
 
 export type ChangeKind = "error-new" | "error-gone" | "warning-new" | "warning-gone" | "object-lost" | "object-new" | "object-visibility" | "object-bounds" | "pixels" | "region" | "info";
@@ -113,7 +125,9 @@ export const CAPTURE_EVAL = `(() => {
   const scene = api && api.scene;
   const cam = api && api.camera;
   const r = api && api.renderer;
-  const info = r && r.info ? { calls: r.info.render.calls, triangles: r.info.render.triangles, programs: (r.info.programs || []).length, geometries: r.info.memory.geometries, textures: r.info.memory.textures } : null;
+  // __tsDrew: counted the same way for both renderers (rendererModule)
+  const drew = r && (r.__tsDrew || (r.info && r.info.render));
+  const info = r && r.info ? { calls: drew.calls, triangles: drew.triangles, programs: r.info.programs ? r.info.programs.length : r.info.memory.programs || 0, geometries: r.info.memory.geometries, textures: r.info.memory.textures } : null;
   const objects = [];
   let count = 0;
   const canvas = (r && r.domElement) || document.querySelector('canvas');
@@ -182,14 +196,15 @@ export function luminance(img: Image, box?: [number, number, number, number]): n
 /** A console message without what changes between runs of the same page (ports, numbers in URLs). */
 export const normalizeMessage = (m: string): string => m.replace(/https?:\/\/127\.0\.0\.1:\d+/g, "").replace(/\s+/g, " ").trim().slice(0, 300);
 
-/** Opens the page with one release swapped in and captures it. */
-export async function capture(opts: Omit<CompareOptions, "with">, release: Release, shotPath: string): Promise<{ capture: Capture; image?: Image; url: string }> {
+/** Opens the page with one release (and, with `draw`, one renderer) swapped in and captures it. */
+export async function capture(opts: Omit<CompareOptions, "with" | "renderer">, release: Release, shotPath: string, draw?: "webgl" | RendererSwap): Promise<{ capture: Capture; image?: Image; url: string }> {
   const seeded = opts.seed === undefined && opts.fixedDt === undefined ? { seed: 1 } : {};
-  const o = await openRunPage({ ...opts, ...seeded, swapThree: release.dir });
+  const o = await openRunPage({ ...opts, ...seeded, swapThree: release.dir, ...(draw ? { swapRenderer: draw } : {}) });
   const cap: Capture = { version: release.version, release: release.release, source: release.source, revision: null, swapped: [], loaded: o.loaded, info: null, objects: [], objectCount: 0, warnings: [], errors: [] };
   let image: Image | undefined;
   try {
     if (o.loaded) {
+      if (draw) await o.page.evaluate("(async () => { window.__tsClock.reseed = true; await Promise.allSettled(window.__tsRendererReady || []); })()");
       await settle(o.page, opts.wait ?? 1500);
       if (opts.steps?.length) await runSteps(o, opts.steps);
       await settle(o.page, 50);
@@ -198,6 +213,7 @@ export async function capture(opts: Omit<CompareOptions, "with">, release: Relea
       cap.info = got.info;
       cap.objects = got.objects;
       cap.objectCount = got.count;
+      if (draw) cap.drawnBy = ((await o.page.evaluate(BACKEND_EVAL)) as string | null) ?? "no renderer";
       // the canvas only: the page around it would dilute the share of changed pixels and the luminance
       const marked = (await o.page.evaluate("(() => { const r = window.__threesmith.renderer; const c = (r && r.domElement) || document.querySelector('canvas'); if (!c) return false; c.setAttribute('data-ts-compare', ''); return true; })()")) as boolean;
       let shot: Buffer;
@@ -272,7 +288,33 @@ export function annotator(folder: string, a: number, b: number): Annotator {
   };
 }
 
+/** What stops this code under WebGPURenderer (three_migrate with webgpu), as the explanation of a change. */
+export function webgpuAnnotator(folder: string, release: number): Annotator {
+  let items: ReadinessItem[] = [];
+  try {
+    items = webgpuReadiness(collect(folder).files, release).items;
+  } catch {
+    /* no code to scan (a URL) */
+  }
+  const explain = (i: ReadinessItem): Explanation => {
+    // "ShaderMaterial is GLSL and does not run under WebGPURenderer: port it to a node material (TSL draft 1)."
+    const [title = "", ...rest] = i.message.replace(/ \(TSL draft [^)]*\)/, "").split(": ");
+    return { release, id: i.id, kind: "behaviour", title, todo: rest.join(": "), source: "threesmith migrate --webgpu", inCode: true, at: `${i.file}:${i.line}` };
+  };
+  const blockers = items.filter((i) => i.kind === "blocker");
+  return {
+    forMessage(m: string) {
+      const by = /before the backend is initialized/.test(m) ? items.filter((i) => i.id === "renderer") : /Material "\w+" is not compatible/.test(m) ? blockers.filter((i) => i.id === "glsl-material") : [];
+      return by.slice(0, 3).map(explain);
+    },
+    inCode: (kinds) => (kinds.includes("behaviour") ? blockers.map(explain) : []),
+  };
+}
+
 const sameNumber = (a: number, b: number) => Math.abs(a - b) <= Math.max(1e-3, 0.01 * Math.max(Math.abs(a), Math.abs(b)));
+
+/** What tells the two runs apart: the release, or what drew the page. */
+const runName = (c: Capture): string => c.drawnBy ?? `r${c.release}`;
 
 /** Compares two captures. Pure (the annotator and images come in), so it is tested without a browser. */
 export function compareCaptures(base: Capture, target: Capture, ann: Annotator, images: { base?: Image; target?: Image }, o: { tolerance?: number; threshold?: number } = {}): { changes: Change[]; pixels: CompareResult["pixels"]; diffImage?: Image } {
@@ -280,41 +322,44 @@ export function compareCaptures(base: Capture, target: Capture, ann: Annotator, 
   const add = (kind: ChangeKind, message: string, explainedBy: Explanation[], matters = true) => changes.push({ kind, message, explainedBy, unexplained: matters && !explainedBy.length });
   const look = ann.inCode(["appearance"]);
   const behaviour = ann.inCode(["behaviour", "removed", "rename"]);
-  const label = `r${base.release} → r${target.release}`;
+  const label = `${runName(base)} → ${runName(target)}`;
+  const on = runName(target);
 
   const errs = (c: Capture) => new Set(c.errors);
-  for (const e of errs(target)) if (!errs(base).has(e)) add("error-new", `new error on r${target.release}: ${e}`, ann.forMessage(e).length ? ann.forMessage(e) : behaviour);
-  for (const e of errs(base)) if (!errs(target).has(e)) add("error-gone", `error gone on r${target.release}: ${e}`, ann.forMessage(e), false);
+  for (const e of errs(target)) if (!errs(base).has(e)) add("error-new", `new error on ${on}: ${e}`, ann.forMessage(e).length ? ann.forMessage(e) : behaviour);
+  for (const e of errs(base)) if (!errs(target).has(e)) add("error-gone", `error gone on ${on}: ${e}`, ann.forMessage(e), false);
   const warns = (c: Capture) => new Set(c.warnings);
-  for (const w of warns(target)) if (!warns(base).has(w)) add("warning-new", `new warning on r${target.release}: ${w}`, ann.forMessage(w));
-  for (const w of warns(base)) if (!warns(target).has(w)) add("warning-gone", `warning gone on r${target.release}: ${w}`, ann.forMessage(w), false);
+  for (const w of warns(target)) if (!warns(base).has(w)) add("warning-new", `new warning on ${on}: ${w}`, ann.forMessage(w));
+  for (const w of warns(base)) if (!warns(target).has(w)) add("warning-gone", `warning gone on ${on}: ${w}`, ann.forMessage(w), false);
 
   const byPath = (c: Capture) => new Map(c.objects.map((x) => [x.path, x]));
   const A = byPath(base);
   const B = byPath(target);
   const lost = [...A.keys()].filter((p) => !B.has(p));
   const gained = [...B.keys()].filter((p) => !A.has(p));
-  if (lost.length) add("object-lost", `${lost.length} object(s) missing on r${target.release}: ${lost.slice(0, 5).join("; ")}${lost.length > 5 ? " …" : ""}`, behaviour);
-  if (gained.length) add("object-new", `${gained.length} new object(s) on r${target.release}: ${gained.slice(0, 5).join("; ")}${gained.length > 5 ? " …" : ""}`, behaviour);
+  if (lost.length) add("object-lost", `${lost.length} object(s) missing on ${on}: ${lost.slice(0, 5).join("; ")}${lost.length > 5 ? " …" : ""}`, behaviour);
+  if (gained.length) add("object-new", `${gained.length} new object(s) on ${on}: ${gained.slice(0, 5).join("; ")}${gained.length > 5 ? " …" : ""}`, behaviour);
   const regions: { path: string; box: [number, number, number, number] }[] = [];
   for (const [p, a] of A) {
     const b = B.get(p);
     if (!b) continue;
-    if (a.visible !== b.visible) add("object-visibility", `${p} is ${b.visible ? "visible" : "hidden"} on r${target.release} (was ${a.visible ? "visible" : "hidden"})`, behaviour);
+    if (a.visible !== b.visible) add("object-visibility", `${p} is ${b.visible ? "visible" : "hidden"} on ${on} (was ${a.visible ? "visible" : "hidden"})`, behaviour);
     if (a.size && b.size && a.center && b.center && ![0, 1, 2].every((k) => sameNumber(a.size![k]!, b.size![k]!) && sameNumber(a.center![k]!, b.center![k]!)))
       add("object-bounds", `${p} moved or changed size: centre ${a.center.join(",")} → ${b.center.join(",")}, size ${a.size.join(",")} → ${b.size.join(",")}`, behaviour);
     if (a.visible && b.visible && a.screen && /Mesh|Points|Line|Sprite/.test(a.type)) regions.push({ path: p, box: a.screen });
   }
 
   if (base.info && target.info) {
-    const parts = (["calls", "triangles", "programs", "geometries", "textures"] as const).filter((k) => base.info![k] !== target.info![k]).map((k) => `${k} ${base.info![k]} → ${target.info![k]} (${signed(target.info![k] - base.info![k])})`);
+    // the two renderers keep different books on everything but what they draw
+    const keys = target.drawnBy ? (["calls", "triangles"] as const) : (["calls", "triangles", "programs", "geometries", "textures"] as const);
+    const parts = keys.filter((k) => base.info![k] !== target.info![k]).map((k) => `${k} ${base.info![k]} → ${target.info![k]} (${signed(target.info![k] - base.info![k])})`);
     if (parts.length) add("info", `renderer.info ${label}: ${parts.join(", ")}`, [...look, ...behaviour], false);
   }
 
   let pixels: CompareResult["pixels"] = { ratio: 0, sizeMismatch: false };
   let diffImage: Image | undefined;
   if (images.base && images.target) {
-    const d = diff(images.base, images.target, { threshold: o.threshold ?? 16 });
+    const d = diff(images.base, images.target, { threshold: o.threshold ?? 16, ...(target.drawnBy ? { edges: true } : {}) });
     pixels = { ratio: round(d.ratio, 4), sizeMismatch: d.sizeMismatch, ...(d.box ? { box: d.box } : {}) };
     diffImage = d.image;
     if (d.sizeMismatch) add("pixels", `the screenshot size changed: ${images.base.width}x${images.base.height} → ${images.target.width}x${images.target.height}`, behaviour);
@@ -336,16 +381,22 @@ export function compareCaptures(base: Capture, target: Capture, ann: Annotator, 
 }
 
 export async function compare(opts: CompareOptions): Promise<CompareResult> {
+  const { with: other, renderer, ...run } = opts;
+  if (!other === !renderer) throw new Error(other ? "compare takes a release (with) or a renderer, not both" : "compare needs a release (with) or a renderer to compare with");
   const folder = /^https?:\/\//.test(opts.target) ? process.cwd() : opts.target;
   assertPageFolder(opts.target);
   const baseRelease = await obtainRelease(opts.base ?? "installed", folder);
-  const targetRelease = await obtainRelease(opts.with, folder);
+  if (renderer) assertWebgpuBuild(baseRelease);
+  const targetRelease = other ? await obtainRelease(other, folder) : baseRelease;
   const stateDir = opts.stateDir ?? join(folder, ".threesmith");
   const dir = join(stateDir, "compare");
   makeStateDir(stateDir);
   mkdirSync(dir, { recursive: true });
-  const a = await capture(opts, baseRelease, join(dir, `r${baseRelease.release}-${baseRelease.version}.png`));
-  const b = await capture(opts, targetRelease, join(dir, `r${targetRelease.release}-${targetRelease.version}.png`));
+  const names = [baseRelease, targetRelease].map((r, i) => `r${r.release}-${renderer ? ["webgl", renderer][i] : r.version}`) as [string, string];
+  // one set of browser flags for both renderers, so that they are the only difference
+  const page = renderer ? { ...run, webgpu: true } : run;
+  const a = await capture(page, baseRelease, join(dir, `${names[0]}.png`), renderer && "webgl");
+  const b = await capture(page, targetRelease, join(dir, `${names[1]}.png`), renderer);
   const problems: string[] = [];
   for (const c of [a.capture, b.capture]) {
     if (!c.loaded) problems.push(`the page did not load on ${c.version}`);
@@ -353,10 +404,14 @@ export async function compare(opts: CompareOptions): Promise<CompareResult> {
       problems.push(`the page loaded no three build file Threesmith could swap (bundled by Vite/webpack, or three from an unknown URL): both runs may use the same three. Compare a page that imports three through an import map, node_modules/three or a CDN URL with three@<version>.`);
     else if (c.revision && c.revision !== String(c.release)) problems.push(`the page reported three r${c.revision} on the ${c.version} run: part of it still loads another copy of three`);
   }
-  const ann = annotator(folder, baseRelease.release, targetRelease.release);
+  if (renderer && !problems.length) {
+    if (a.capture.drawnBy !== "WebGL") problems.push(a.capture.drawnBy === "no renderer" ? "the page made no renderer, so there is nothing to compare" : "the page makes a WebGPURenderer itself: there is no WebGLRenderer to compare it with");
+    else if (b.capture.drawnBy !== "WebGPU") problems.push(b.capture.drawnBy === "no renderer" ? "the page made no renderer in the WebGPU run" : "WebGPURenderer fell back to WebGL 2: this browser gave no WebGPU adapter (see threesmith doctor --env), so this run did not test the WebGPU backend");
+  }
+  const ann = renderer ? webgpuAnnotator(folder, baseRelease.release) : annotator(folder, baseRelease.release, targetRelease.release);
   const r = compareCaptures(a.capture, b.capture, ann, { ...(a.image ? { base: a.image } : {}), ...(b.image ? { target: b.image } : {}) }, opts);
   if (r.diffImage && r.pixels.ratio > 0) {
-    const p = join(dir, `diff-r${baseRelease.release}-r${targetRelease.release}.png`);
+    const p = join(dir, `diff-${renderer ? names.join("-") : `r${baseRelease.release}-r${targetRelease.release}`}.png`);
     writeFileSync(p, encodePng(r.diffImage));
     r.pixels.diffImage = p;
   }
@@ -371,10 +426,18 @@ export async function compare(opts: CompareOptions): Promise<CompareResult> {
     changes: r.changes,
     pixels: r.pixels,
     problems: [...new Set(problems)],
-    note: "Both runs use the deterministic clock (seed, fixed_dt) and SwiftShader; renderer.info counts are exact. A change no migration entry explains is a probable regression, or a change the migration data does not cover yet.",
+    note: renderer
+      ? "Both runs use the same three, the deterministic clock (seed, fixed_dt) and SwiftShader. The page's `new WebGLRenderer(...)` made a WebGPURenderer with alpha: false unless it asks for alpha (WebGPURenderer has it on by default), and init() was awaited before the first frame: do both when you move. Not counted: the pass in which WebGPURenderer converts the colours, and edges that it only smooths another way."
+      : "Both runs use the deterministic clock (seed, fixed_dt) and SwiftShader; renderer.info counts are exact. A change no migration entry explains is a probable regression, or a change the migration data does not cover yet.",
   };
 }
 
+const RENDERER_VERDICT: Record<CompareResult["verdict"], string> = {
+  same: "no difference",
+  explained: "changes, all explained by what WebGPURenderer does not support",
+  changed: "changes that nothing in the code explains",
+  broken: "the page breaks with WebGPURenderer",
+};
 const VERDICT: Record<CompareResult["verdict"], string> = {
   same: "no difference",
   explained: "changes, all explained by the migration notes",
@@ -383,8 +446,9 @@ const VERDICT: Record<CompareResult["verdict"], string> = {
 };
 
 export function formatCompare(r: CompareResult): string {
-  const c = (x: Capture) => `r${x.release} (${x.version}, ${x.source})`;
-  const out = [`Threesmith compare: ${r.ok ? "OK" : "FAIL"} ${c(r.base)} → ${c(r.target)}: ${VERDICT[r.verdict]} – ${r.url}`];
+  const drawn = !!(r.base.drawnBy ?? r.target.drawnBy);
+  const c = (x: Capture) => `${x.drawnBy ? `${x.drawnBy} ` : ""}r${x.release} (${x.version}, ${x.source})`;
+  const out = [`Threesmith compare: ${r.ok ? "OK" : "FAIL"} ${c(r.base)} → ${c(r.target)}: ${(drawn ? RENDERER_VERDICT : VERDICT)[r.verdict]} – ${r.url}`];
   for (const x of [r.base, r.target]) {
     out.push(`  ${c(x)}: page says r${x.revision ?? "?"}; ${x.objectCount} objects; ${x.info ? `calls ${x.info.calls}, triangles ${x.info.triangles}, programs ${x.info.programs}, textures ${x.info.textures}` : "no renderer"}; ${x.errors.length} error(s), ${x.warnings.length} warning(s)${x.luminance !== undefined ? `; luminance ${x.luminance}` : ""}`);
   }
@@ -393,13 +457,14 @@ export function formatCompare(r: CompareResult): string {
   for (const ch of r.changes) {
     out.push(`${ch.unexplained ? "✖" : ch.kind.endsWith("-gone") || ch.kind === "info" ? "·" : "▲"} [${ch.kind}] ${ch.message}`);
     for (const e of ch.explainedBy.slice(0, 3)) {
-      const key = `${e.release}:${e.id}`;
-      out.push(told.has(key) ? `    expected: r${e.release} ${e.id} (above)` : `    expected: r${e.release} ${e.title}${e.inCode ? " (in this code)" : ""} – ${e.todo} ${e.source}`);
+      const key = `${e.release}:${e.id}:${e.at ?? ""}`;
+      if (e.at) out.push(`    expected: ${e.at} ${e.title}${told.has(key) ? " (above)" : `${e.todo ? ` – ${e.todo}` : ""} (${e.source})`}`);
+      else out.push(told.has(key) ? `    expected: r${e.release} ${e.id} (above)` : `    expected: r${e.release} ${e.title}${e.inCode ? " (in this code)" : ""} – ${e.todo} ${e.source}`);
       told.add(key);
     }
-    if (ch.unexplained) out.push("    no migration entry explains this: probable regression (or a change the data does not cover yet)");
+    if (ch.unexplained) out.push(drawn ? "    nothing in the code explains this: look at the two screenshots" : "    no migration entry explains this: probable regression (or a change the data does not cover yet)");
   }
-  if (!r.changes.length && !r.problems.length) out.push("Same picture, scene, renderer.info and console on both releases.");
+  if (!r.changes.length && !r.problems.length) out.push(drawn ? "Same picture, scene, draw calls and console with both renderers." : "Same picture, scene, renderer.info and console on both releases.");
   if (r.pixels.diffImage) out.push(`diff: ${r.pixels.diffImage}`);
   if (r.target.screenshot) out.push(`screenshots: ${r.base.screenshot ?? "-"} | ${r.target.screenshot}`);
   out.push(`note: ${r.note}`);

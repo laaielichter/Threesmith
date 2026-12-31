@@ -268,6 +268,9 @@
       "symptom": "You set the opacity below 1, in the material options or later, and the object stays solid: nothing changes on screen.",
       "cause": "Opacity only blends when transparent is true. Without it the material is drawn in the opaque pass with blending off, so the opacity value only tints the colour.",
       "fix": "Set transparent true together with the opacity. For glass or particles also set depthWrite false, as the transparent sorting lesson explains; for a cutout use alphaTest instead, as the alpha cutout lesson explains. There is no extra step after flipping transparent before the first render.",
+      "rules": [
+        "opacity-without-transparent"
+      ],
       "test": "Run threesmith check on the page and compare the screenshot with the one from before the change: the object must look see-through. Or inspect the material in the live inspector and confirm the object turns see-through while the opacity stays below 1.",
       "tags": [
         "opacity",
@@ -359,6 +362,9 @@
       "symptom": "Lighting on a textured model looks wrong: bumps point the wrong way, surfaces are too shiny or too rough.",
       "cause": "Data maps hold numbers, not colors. Marking them SRGBColorSpace makes three convert them, which changes the values.",
       "fix": "Leave normalMap, roughnessMap, metalnessMap, aoMap, displacementMap and alphaMap at NoColorSpace; only color maps get SRGBColorSpace.",
+      "rules": [
+        "normal-map-srgb"
+      ],
       "tags": [
         "normal map",
         "roughness",
@@ -1974,6 +1980,46 @@
         "version",
         "old tutorial",
         "api lookup"
+      ]
+    },
+    {
+      "id": "interaction/xr-black-or-stuck-in-headset",
+      "topic": "interaction",
+      "title": "An XR page that works on the desktop is black or stuck in the headset",
+      "symptom": "The page draws on a monitor, but in the headset it is black, tiny or frozen, or the session never starts.",
+      "cause": "The renderer is not marked as an XR renderer, the page is not served over HTTPS, or the frame loop is not driven by setAnimationLoop. The headset also ignores a camera that is moved inside the loop instead of a rig group that holds it.",
+      "fix": "Set renderer.xr.enabled = true, serve the page over HTTPS, drive the loop with renderer.setAnimationLoop, and move a Group that holds the camera and the controllers instead of moving the camera itself.",
+      "test": "Start the session from the headset browser, turn your head and check that the view follows without a resize; check that the session reports presenting.",
+      "tags": [
+        "xr",
+        "vr",
+        "webxr",
+        "headset",
+        "black screen",
+        "immersive",
+        "setanimationloop",
+        "stereo",
+        "controller"
+      ]
+    },
+    {
+      "id": "loading/content-security-policy-blocks-loaders",
+      "topic": "loading",
+      "title": "A strict content security policy blocks models and textures that load fine in development",
+      "symptom": "Models or compressed textures fail to load only on the deployed site, and the console mentions a policy violation or a blocked worker.",
+      "cause": "GLTFLoader makes blob URLs for embedded images, and the DRACOLoader and KTX2Loader decoders start workers that compile wasm. A strict policy blocks blob URLs, workers and wasm.",
+      "fix": "Allow what the loaders use: img-src and connect-src for blob and data, worker-src for blob, and script-src with wasm-unsafe-eval for the decoders. Serve the decoder files from the same origin.",
+      "test": "Open the page with the real policy and load a compressed model; the console should show no policy violation.",
+      "tags": [
+        "csp",
+        "content security policy",
+        "blob",
+        "worker",
+        "wasm",
+        "draco",
+        "ktx2",
+        "model fails to load",
+        "deployed only"
       ]
     }
   ]

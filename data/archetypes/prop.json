@@ -3940,5 +3940,330 @@
   "pitfalls": [
    "Sink the base a little into the ground so it does not seem to float, and keep one node per stone so they can be scattered."
   ]
+ },
+ {
+  "id": "prop.laptop",
+  "name": "laptop",
+  "description": "A laptop computer with a screen lid that opens about a hinge.",
+  "aliases": [
+   "laptop",
+   "laptops",
+   "notebook computer",
+   "laptop computer",
+   "draagbare computer",
+   "notebook"
+  ],
+  "extends": "prop",
+  "scale": {
+   "length": [
+    0.18,
+    0.45
+   ],
+   "width": [
+    0.25,
+    0.5
+   ],
+   "height": [
+    0.01,
+    0.4
+   ],
+   "source": "general knowledge: typical laptop size, 11 to 17 inch screen",
+   "confidence": "C"
+  },
+  "parts": [
+   {
+    "name": "Base",
+    "role": "body",
+    "required": true,
+    "count": 1,
+    "aliases": [
+     "base",
+     "body",
+     "chassis",
+     "bottom",
+     "bodem"
+    ]
+   },
+   {
+    "name": "Lid",
+    "role": "lid",
+    "required": true,
+    "count": 1,
+    "moves": [
+     {
+      "kind": "hinge",
+      "axis": "x"
+     }
+    ],
+    "pivot": "hinge",
+    "aliases": [
+     "lid",
+     "cover",
+     "deksel",
+     "scherm"
+    ],
+    "note": "Hinged at the back edge of the base."
+   },
+   {
+    "name": "Screen",
+    "role": "screen",
+    "required": false,
+    "count": 1,
+    "aliases": [
+     "screen",
+     "display",
+     "scherm"
+    ]
+   },
+   {
+    "name": "Keyboard",
+    "role": "keyboard",
+    "required": false,
+    "count": 1,
+    "aliases": [
+     "keyboard",
+     "keys",
+     "toetsenbord"
+    ]
+   },
+   {
+    "name": "Touchpad",
+    "role": "touchpad",
+    "required": false,
+    "count": 1,
+    "aliases": [
+     "touchpad",
+     "trackpad"
+    ]
+   },
+   {
+    "name": "Hinge",
+    "role": "hinge",
+    "required": false,
+    "count": 1,
+    "aliases": [
+     "hinge",
+     "scharnier"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "prop.ferris-wheel",
+  "name": "ferris wheel",
+  "description": "A Ferris wheel: a big vertical wheel with rims and spokes on an axle held by a frame, with passenger cabins hanging upright around the rim.",
+  "aliases": [
+   "ferris wheel",
+   "ferris wheels",
+   "ferris-wheel",
+   "reuzerad"
+  ],
+  "extends": "prop",
+  "hints": [
+   "carnival",
+   "fairground",
+   "amusement park",
+   "ride",
+   "cabins",
+   "gondolas"
+  ],
+  "parts": [
+   {
+    "name": "Frame",
+    "role": "structure",
+    "required": true,
+    "aliases": [
+     "frame",
+     "support",
+     "supports",
+     "stand",
+     "base",
+     "legs"
+    ],
+    "note": "The base and the A-frame supports that hold the axle."
+   },
+   {
+    "name": "Wheel",
+    "role": "wheel",
+    "required": true,
+    "count": [
+     1,
+     1
+    ],
+    "moves": [
+     {
+      "kind": "spin",
+      "axis": "z"
+     }
+    ],
+    "pivot": "hub",
+    "aliases": [
+     "wheel",
+     "wheel disc"
+    ],
+    "note": "The wheel with its rims and spokes; its origin is the hub, so it spins about z."
+   },
+   {
+    "name": "Cabin",
+    "role": "gondola",
+    "required": true,
+    "count": [
+     2,
+     16
+    ],
+    "aliases": [
+     "cabin",
+     "cabins",
+     "gondola",
+     "gondolas",
+     "car",
+     "cars"
+    ],
+    "note": "One node per passenger cabin, hanging upright around the rim."
+   }
+  ],
+  "scale": {
+   "length": [
+    1.0,
+    2.5
+   ],
+   "width": [
+    4.0,
+    20.0
+   ],
+   "height": [
+    4.0,
+    20.0
+   ],
+   "source": "general knowledge: park Ferris wheels from small children's rides to large fairground wheels, not a standard",
+   "confidence": "C"
+  },
+  "conventions": [
+   "A Ferris wheel stands on y = 0, its wheel lies in the x-y plane (facing +Z), and its width and height are mostly the wheel diameter."
+  ],
+  "anticipate": [
+   "The Wheel as its own node at the hub, so a spin animation is one rotation about z.",
+   "Cabins as separate nodes, kept upright when the wheel turns."
+  ],
+  "pitfalls": [
+   "A wheel whose node origin is not at the hub wobbles when it turns.",
+   "Cabins that turn with the wheel tip their passengers upside down."
+  ]
+ },
+ {
+  "id": "prop.telescope",
+  "name": "telescope",
+  "description": "An optical telescope: a tube with a lens and an eyepiece on a tripod mount that can aim up and down.",
+  "aliases": [
+   "telescope",
+   "telescopes",
+   "spyglass",
+   "monocular",
+   "refractor",
+   "telescoop",
+   "sterrenkijker"
+  ],
+  "extends": "prop",
+  "parts": [
+   {
+    "name": "Tripod",
+    "role": "structure",
+    "required": true,
+    "count": 1,
+    "aliases": [
+     "tripod",
+     "stand"
+    ]
+   },
+   {
+    "name": "Leg",
+    "role": "leg",
+    "required": true,
+    "count": 3,
+    "aliases": [
+     "leg",
+     "legs",
+     "tripod leg"
+    ]
+   },
+   {
+    "name": "Mount",
+    "role": "support",
+    "required": true,
+    "count": 1,
+    "aliases": [
+     "mount",
+     "yoke",
+     "mount head"
+    ]
+   },
+   {
+    "name": "Tube",
+    "role": "body",
+    "required": true,
+    "count": 1,
+    "moves": [
+     {
+      "kind": "pitch",
+      "axis": "x"
+     }
+    ],
+    "pivot": "center",
+    "aliases": [
+     "tube",
+     "barrel",
+     "optical tube",
+     "ota"
+    ]
+   },
+   {
+    "name": "Lens",
+    "role": "lens",
+    "required": false,
+    "count": 1,
+    "aliases": [
+     "lens",
+     "objective",
+     "objective lens"
+    ]
+   },
+   {
+    "name": "Eyepiece",
+    "role": "eyepiece",
+    "required": false,
+    "count": 1,
+    "aliases": [
+     "eyepiece",
+     "ocular"
+    ]
+   }
+  ],
+  "scale": {
+   "length": [
+    0.5,
+    2.2
+   ],
+   "width": [
+    0.4,
+    1.2
+   ],
+   "height": [
+    0.8,
+    2.2
+   ],
+   "source": "general knowledge: small telescopes from a desktop 0.5 m tube on a tripod to a 1.5 m refractor, not a standard",
+   "confidence": "C"
+  },
+  "conventions": [
+   "A telescope stands on its tripod legs on y = 0, its tube aimed towards +Z and up by the tilt angle."
+  ],
+  "anticipate": [
+   "The tube as its own node pivoting at its centre (the x axis) so the mount can aim it.",
+   "Lens at the front and eyepiece at the back of the tube along z."
+  ],
+  "pitfalls": [
+   "A tube whose origin is at one end swings into the ground when aimed up.",
+   "Legs that splay too far look unstable; keep them inside the tripod footprint."
+  ]
  }
 ]

@@ -3,6 +3,7 @@
  * clean .glb files from a kind or a spec. Nothing here writes files: callers decide where bytes go.
  */
 import { briefFor as briefWith, type Brief } from "../archetype/brief.js";
+import { levenshtein } from "../api/lookup.js";
 import { chooseArchetype, type ResolvedChoice } from "../archetype/check.js";
 import { formatChecked } from "../archetype/format.js";
 import { identify as identifyWith, type IdentifyResult } from "../archetype/identify.js";
@@ -109,11 +110,10 @@ export function recipeSpec(kind: string): Record<string, unknown> {
   return recipe.spec;
 }
 
-/** Every kind buildModel makes, with its parameters, as text. */
-export function formatKinds(only?: string): string {
+/** One kind per line block with its parameters. */
+function kindLines(list: ReturnType<typeof kinds>): string {
   const out: string[] = [];
-  for (const g of kinds()) {
-    if (only !== undefined && g.kind !== only) continue;
+  for (const g of list) {
     out.push(`${g.kind}: ${g.description}`);
     for (const d of g.params) {
       const range = d.options ? d.options.join("|") : [d.min !== undefined && `min ${d.min}`, d.max !== undefined && `max ${d.max}`].filter(Boolean).join(", ");
@@ -121,6 +121,26 @@ export function formatKinds(only?: string): string {
     }
   }
   return `${out.join("\n")}\n`;
+}
+
+/** Every kind buildModel makes, with its parameters, as text. */
+export function formatKinds(only?: string): string {
+  const list = kinds();
+  return kindLines(only !== undefined ? list.filter((g) => g.kind === only) : list);
+}
+
+/** Kinds whose name or description has the word; when none match, a line that suggests close names. */
+export function formatKindsMatching(word: string): { text: string; found: boolean } {
+  const list = kinds();
+  const needle = word.toLowerCase();
+  const hits = list.filter((g) => g.kind.toLowerCase().includes(needle) || g.description.toLowerCase().includes(needle));
+  if (hits.length) return { text: kindLines(hits), found: true };
+  const names = list.map((g) => g.kind);
+  const near = names.filter((k) => k.includes(needle) || needle.includes(k) || levenshtein(k, needle) <= 2).slice(0, 5);
+  return {
+    text: `No kind matches "${word}".${near.length ? ` Did you mean ${near.join(", ")}?` : ""} (${names.length} kinds: threesmith model kinds)\n`,
+    found: false,
+  };
 }
 
 /** The names of the ready-made kinds. */

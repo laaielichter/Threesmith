@@ -22,9 +22,12 @@ write the values into the code once they are right.
    "value": 45}`, `{"object": "car", "prop": "material.roughness", "value": 0.4}`, `{"object": "car", "prop":
    "position", "value": [0, 0.5, 0]}`. After each change, `three_page` op look with `expect` claims for what the user
    wants ("frame not dark", "car centered", "car visible >= 10%").
+   Did the user change something in the page by hand (dragged an object, a GUI panel, the console)? `three_tune` op
+   read finds it and shows where it goes in the code; it is saved like the values you set.
 4. **Show the user** the list (`three_tune` op list) with the look before and after. `op reset` puts everything back.
 5. **Save:** `three_tune` op save (dry run): each value goes where the code sets it (an assignment, a `set()` call, a
-   constructor argument, a material option; a new line when the code never sets it). Read the changes, then
+   constructor argument, a material option; a new line when the code never sets it). A value the code calculates is
+   reported and stays: change the calculation yourself. Read the changes, then
    `write: true` (one step that `three_undo` takes back).
 6. **Prove it:** `three_page` op reload, `three_look` with the same claims, and `three_review` with `only_new: true`.
 

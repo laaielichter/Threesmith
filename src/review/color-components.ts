@@ -1,4 +1,4 @@
-import { callArgs, closeOf, esc, splitTop, stringEnd } from "./parse.js";
+import { callArgs, closeOf, esc, numberLiteral, splitTop, stringEnd } from "./parse.js";
 import type { SourceFile } from "./source.js";
 import type { Report, Rule } from "./types.js";
 
@@ -15,11 +15,7 @@ const dot = String.raw`\s*\.\s*`;
 const constructed = "new\\s+" + qualified;
 const receiver = `(?:\\(\\s*${constructed}(?:\\s*\\([^()]*\\))?\\s*\\)|${constructed}\\s*\\([^()]*\\)|${id}(?:${dot}${id}){0,2})`;
 
-const digits = String.raw`\d(?:_?\d)*`;
-const integer = String.raw`(?:0|[1-9](?:_?\d)*)`;
-const number = String.raw`([+-]?\s*(?:0[xX][\da-fA-F](?:_?[\da-fA-F])*|0[bB][01](?:_?[01])*|0[oO][0-7](?:_?[0-7])*|(?:`
-  + integer + `(?:\\.(?:${digits})?)?|\\.${digits})(?:[eE][+-]?${digits})?))`;
-const triple = `\\(\\s*${number}\\s*,\\s*${number}\\s*,\\s*${number}\\s*,?\\s*\\)`;
+const triple = `\\(\\s*${numberLiteral}\\s*,\\s*${numberLiteral}\\s*,\\s*${numberLiteral}\\s*,?\\s*\\)`;
 const calls = new RegExp(`(?<![\\w$.#])((${receiver})${dot}setRGB|new\\s+(${qualified}))\\s*${triple}`, "g");
 const candidate = new RegExp(calls.source);
 const parameter = new RegExp(`^(${id})(?:\\s*:\\s*(${qualified}))?$`);

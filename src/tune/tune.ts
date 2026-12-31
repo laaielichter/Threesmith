@@ -1,15 +1,18 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { callArgs, splitTop } from "../review/parse.js";
+import { callArgs, numberLiteral, splitTop } from "../review/parse.js";
 import { collect, lineOf } from "../review/source.js";
-import { pageOp, sessionFolder } from "../session/session.js";
+import { evalIn, pageOp, sessionFolder } from "../session/session.js";
+import type { LiveChange, LiveChanges } from "./values.js";
 
 /**
  * Tune a scene live, then keep the result in the code. An agent (or a person through it) changes a value in the page
  * three_session keeps running (a light's intensity, a material's roughness, the camera's fov, an object's position,
  * the exposure) and sees the result at once, without a reload. When it looks right, `save` finds where each value is
  * set in the source (an assignment, a set() call, a constructor argument, an option of the material) and writes the
- * new values there, as one undoable step; a value the code never sets gets one new line after the object is made.
+ * new values there, as one undoable step; a value the code never sets gets one new line after the object is made, and
+ * a value the code calculates is reported and stays. `read` finds what was changed in the page without this tool
+ * (dragged, a GUI panel, the console), so save can keep that too.
  */
 
 export type ValueKind = "number" | "boolean" | "color" | "vector" | "string";
@@ -21,6 +24,8 @@ export interface Tweak {
   /** The value before the first tweak of this object and property (for reset). */
   original: unknown;
   value: unknown;
+  /** Found by read, not made by set. */
+  byHand?: true;
 }
 
 export class TuneError extends Error {}
@@ -51,8 +56,7 @@ function setJs(object: string, prop: string, value: unknown): string {
     for (const k of path.slice(0, -1)) { owner = owner[k]; if (owner === undefined || owner === null) throw new Error('"' + k + '" is not set on ' + name); }
     const key = path[path.length - 1];
     const cur = owner[key];
-    const r = (n) => Math.round(n * 1e4) / 1e4;
-    const read = (v) => v && v.isColor ? { kind: 'color', v: '#' + v.getHexString() } : v && (v.isVector2 || v.isVector3 || v.isVector4 || v.isEuler) ? { kind: 'vector', v: v.toArray().slice(0, v.isEuler ? 3 : undefined).map(r) } : typeof v === 'number' ? { kind: 'number', v: r(v) } : typeof v === 'boolean' ? { kind: 'boolean', v } : typeof v === 'string' ? { kind: 'string', v } : { kind: 'other', v: v === undefined ? 'undefined' : (v && v.constructor && v.constructor.name) || typeof v };
+    const read = window.__tsValues.read;
     const before = read(cur);
     if (cur && cur.isColor) cur.set(want);
     else if (cur && (cur.isVector2 || cur.isVector3 || cur.isVector4 || cur.isEuler)) { if (!Array.isArray(want)) throw new Error(key + ' is a vector: pass an array such as [0, 1, 0]'); cur.fromArray(want); }
@@ -95,6 +99,53 @@ export async function tuneSet(name: string, object: string, prop: string, value:
   return { object, prop, kind, before: v.before.v, after: v.after.v, errors: r.errors.filter((e) => e.kind !== "console-warn").map((e) => e.message) };
 }
 
+export interface ReadResult {
+  /** Changed by hand and now a tweak, for list, save and reset. */
+  tweaks: Tweak[];
+  /** Values that change without anyone's hand, such as an animation's. */
+  moving: string[];
+  /** Changed, but which object of the code it is cannot be told. */
+  unclear: { change: LiveChange; why: string }[];
+  /** Objects that came into the scene after the page loaded: their values are known from now on. */
+  added: number;
+}
+
+/** Find what differs from the page as it loaded, whoever changed it, and remember it for save. */
+export async function tuneRead(name: string, object?: string): Promise<ReadResult> {
+  const js = "window.__tsValues.changes()";
+  const first = (await evalIn(name, js)) as LiveChanges;
+  // a second look a moment later: what is different again moves by itself
+  const second = (await evalIn(name, `new Promise((done) => setTimeout(done, 300)).then(() => ${js})`)) as LiveChanges;
+  const still = new Set(first.changes.map((c) => JSON.stringify(c)));
+  const out: ReadResult = { tweaks: [], moving: [], unclear: [], added: first.added };
+  let list = tweaksOf(name).filter((t) => !(t.byHand && (!object || t.object === object)));
+  for (const c of second.changes) {
+    if (object && c.object !== object) continue;
+    if (!still.has(JSON.stringify(c))) out.moving.push(`${c.object || `a ${c.type} without a name`}.${c.prop}`);
+    else if (!c.object) out.unclear.push({ change: c, why: "it has no name; give it one in the code (.name = '...'), or set the value there by hand" });
+    else if (c.shared) out.unclear.push({ change: c, why: `${c.shared} objects have this name` });
+    else {
+      const old = list.find((t) => t.object === c.object && t.prop === c.prop);
+      const t: Tweak = old ?? { object: c.object, prop: c.prop, kind: c.kind, original: c.was, value: c.now, byHand: true };
+      t.value = c.now;
+      // a whole vector covers a tweak of one of its numbers
+      list = list.filter((x) => x !== old && !(x.object === c.object && x.prop.startsWith(`${c.prop}.`)));
+      list.push(t);
+      out.tweaks.push(t);
+    }
+  }
+  out.moving = [...new Set(out.moving)];
+  tweaks.set(name, list);
+  return out;
+}
+
+/** The tweaks are in the code now: read compares with these values from here on. */
+export async function tweaksSaved(name: string): Promise<void> {
+  clearTweaks(name);
+  // the page may be stopped by now, when save got the path
+  await evalIn(name, "window.__tsValues.remember()").catch(() => undefined);
+}
+
 /** Put every tweaked value back to what it was before the first tweak. */
 export async function tuneReset(name: string): Promise<number> {
   const list = tweaksOf(name);
@@ -114,6 +165,8 @@ export interface Edit {
   end: number;
   from: string;
   to: string;
+  /** The code calculates the value (or passes a variable): it is reported, not overwritten. */
+  calculated?: true;
 }
 
 export interface SavePlan {
@@ -154,6 +207,36 @@ export function codeFor(t: Pick<Tweak, "kind" | "value">, old = ""): string {
   return String(t.value);
 }
 
+const PLAIN = new RegExp(String.raw`^(?:${numberLiteral}|true|false|null|'[^'\\]*'|"[^"\\]*"|` + "`[^`$\\\\]*`)$");
+const VALUE_CLASS = /^new\s+(?:[\w$]+\.)?(?:Color|Vector[234]|Euler)\s*\(([\s\S]*)\)$/;
+const plain = (code: string): boolean => splitTop(VALUE_CLASS.exec(code.trim())?.[1] ?? code).every((p) => !p.text.trim() || PLAIN.test(p.text.trim()));
+
+/** `text` (code without comments) with the new value of the tweak in it, or undefined when it calculates that value. */
+function rewrite(t: Tweak, text: string, raw: string): string | undefined {
+  const args = splitTop(text);
+  const was = t.original;
+  // a vector keeps the code of the numbers that did not change
+  if (t.kind === "vector" && Array.isArray(was) && args.length >= was.length && args.every((a) => a.text.trim())) {
+    let out = raw;
+    for (const [i, value] of [...(t.value as number[]).entries()].reverse()) {
+      const a = args[i]!;
+      if (value === was[i]) continue;
+      if (!plain(a.text)) return undefined;
+      const start = a.at + (a.text.length - a.text.trimStart().length);
+      out = out.slice(0, start) + num(value) + out.slice(start + a.text.trim().length);
+    }
+    return out;
+  }
+  return plain(text) ? codeFor(t, raw) : undefined;
+}
+
+/** Whether the code there is the value the page had before the change. */
+function gaveIt(t: Tweak, e: Edit): boolean {
+  if (t.original === null || t.original === undefined || !e.from) return false;
+  const bare = (code: string) => code.replace(/\s/g, "").toLowerCase();
+  return bare(codeFor({ kind: t.kind, value: t.original }, e.from)) === bare(e.from);
+}
+
 interface Src {
   file: string;
   raw: string;
@@ -190,7 +273,27 @@ const parts = (src: Src, r: { start: number; end: number }) => splitTop(src.text
 function placeFor(src: Src, v: string, t: Tweak, depth = 0): Edit | undefined {
   const path = t.prop;
   const at = (start: number) => lineOf(src.raw, start);
-  const edit = (how: Edit["how"], start: number, end: number, to: string): Edit => ({ file: src.file, line: at(start), how, start, end, from: src.raw.slice(start, end), to });
+  const edit = (how: Edit["how"], start: number, end: number): Edit => {
+    const from = src.raw.slice(start, end);
+    const to = rewrite(t, src.text.slice(start, end), from);
+    return { file: src.file, line: at(start), how, start, end, from, ...(to === undefined ? { to: from, calculated: true } : { to }) };
+  };
+  /** The value of `key` in the options object of a material, or a new option when it is not there. */
+  const option = (p: { text: string; offset: number }, key: string): Edit => {
+    const m = new RegExp(String.raw`(?:^|[{,]\s*)${esc(key)}\s*:\s*`).exec(p.text);
+    if (m) {
+      const s = p.offset + m.index + m[0].length;
+      const value = /^(?:[^,{}()[\]]|\([^()]*\)|\[[^[\]]*\])*/.exec(src.text.slice(s))?.[0].trimEnd() ?? "";
+      if (value) return edit("option", s, s + value.length);
+    }
+    // { color } or { ...base }: the value comes from elsewhere
+    const other = new RegExp(String.raw`[{,]\s*(${esc(key)}(?=\s*[,}])|\.\.\.[\w$.]+)`).exec(p.text);
+    if (other) return edit("option", p.offset + other.index + other[0].length - other[1]!.length, p.offset + other.index + other[0].length);
+    const open = p.offset + p.text.indexOf("{") + 1;
+    return { file: src.file, line: at(open), how: "option", start: open, end: open, from: "", to: ` ${key}: ${t.kind === "vector" ? `[${codeFor(t)}]` : codeFor(t)}${/^\{\s*\}$/.test(p.text.trim()) ? " " : ","}` };
+  };
+  // every place that sets it; a page's own panel sets it once more: onChange((v) => (sun.intensity = v))
+  const found: Edit[] = [];
   // 1. v.prop = value  (a vector or colour assigned a new object keeps its shape: replace only its arguments)
   const assign = new RegExp(String.raw`(?<![\w$.])${esc(v)}\.${esc(path)}\s*=(?!=)\s*`, "g");
   for (const m of src.text.matchAll(assign)) {
@@ -200,16 +303,19 @@ function placeFor(src: Src, v: string, t: Tweak, depth = 0): Edit | undefined {
     const ctor = /^new\s+(?:[\w$]+\.)?(?:Color|Vector[234]|Euler)\s*\(/.exec(rhs);
     if (ctor) {
       const args = callArgs(src.text, from + ctor[0].length - 1);
-      if (args) return edit("assignment", args.start, args.end, codeFor(t, src.raw.slice(args.start, args.end)));
+      if (args) {
+        found.push(edit("assignment", args.start, args.end));
+        continue;
+      }
     }
     if (t.kind === "vector") continue;
-    return edit("assignment", from, end, codeFor(t, rhs));
+    found.push(edit("assignment", from, end));
   }
   // 2. v.prop.set(...), setHex, setScalar, setRGB with one value
   const setter = new RegExp(String.raw`(?<![\w$.])${esc(v)}\.${esc(path)}\.(set|setHex|setStyle)\s*\(`, "g");
   for (const m of src.text.matchAll(setter)) {
     const args = callArgs(src.text, (m.index ?? 0) + m[0].length - 1);
-    if (args) return edit("setter", args.start, args.end, codeFor(t, src.raw.slice(args.start, args.end)));
+    if (args) found.push(edit("setter", args.start, args.end));
   }
   const made = creation(src, v);
   // 3. constructor argument
@@ -220,7 +326,7 @@ function placeFor(src: Src, v: string, t: Tweak, depth = 0): Edit | undefined {
     const p = ps[ix];
     if (p && p.text.trim()) {
       const s = p.offset + (p.text.length - p.text.trimStart().length);
-      return edit("constructor", s, p.offset + p.text.trimEnd().length, codeFor(t, p.text));
+      found.push(edit("constructor", s, p.offset + p.text.trimEnd().length));
     }
   }
   // 4. an option of the object's own constructor ({ color, roughness }) or of its material
@@ -228,15 +334,7 @@ function placeFor(src: Src, v: string, t: Tweak, depth = 0): Edit | undefined {
   if (made && !rest.length) {
     const first = parts(src, made.args).find((p) => p.text.trim().startsWith("{"));
     if (first && /Material$/.test(made.cls)) {
-      const key = new RegExp(String.raw`(?:^|[{,]\s*)${esc(path)}\s*:\s*`).exec(first.text);
-      if (key) {
-        const s = first.offset + key.index + key[0].length;
-        const value = /^(?:[^,{}()[\]]|\([^()]*\)|\[[^[\]]*\])*/.exec(src.text.slice(s))?.[0].trimEnd() ?? "";
-        if (value) return edit("option", s, s + value.length, t.kind === "vector" ? `[${codeFor(t)}]` : codeFor(t, value));
-      }
-      const open = first.offset + first.text.indexOf("{");
-      const empty = /^\{\s*\}$/.test(first.text.trim());
-      return edit("option", open + 1, open + 1, ` ${path}: ${t.kind === "vector" ? `[${codeFor(t)}]` : codeFor(t)}${empty ? " " : ","}`);
+      found.push(option(first, path));
     }
   }
   if (head === "material" && rest.length && depth < 1 && made && /Mesh|Points|Line|Sprite/.test(made.cls)) {
@@ -244,7 +342,7 @@ function placeFor(src: Src, v: string, t: Tweak, depth = 0): Edit | undefined {
     const m = mat?.text.trim();
     if (m && /^[\w$]+$/.test(m)) {
       const inner = placeFor(src, m, { ...t, prop: rest.join(".") }, depth + 1);
-      if (inner) return inner;
+      if (inner) found.push(inner);
     } else if (mat && m && /^new\s/.test(m)) {
       // an inline material: its options object
       const cls = /^new\s+(?:[\w$]+\.)?([\w$]+)\s*\(/.exec(m);
@@ -252,21 +350,53 @@ function placeFor(src: Src, v: string, t: Tweak, depth = 0): Edit | undefined {
       const args = cls && callArgs(src.text, argsAt);
       if (cls && args && /Material$/.test(cls[1]!)) {
         const opt = parts(src, args).find((p) => p.text.trim().startsWith("{"));
-        const key = rest.join(".");
-        if (opt) {
-          const k = new RegExp(String.raw`(?:^|[{,]\s*)${esc(key)}\s*:\s*`).exec(opt.text);
-          if (k) {
-            const s = opt.offset + k.index + k[0].length;
-            const value = /^(?:[^,{}()[\]]|\([^()]*\)|\[[^[\]]*\])*/.exec(src.text.slice(s))?.[0].trimEnd() ?? "";
-            if (value) return edit("option", s, s + value.length, codeFor(t, value));
-          }
-          const open = opt.offset + opt.text.indexOf("{");
-          return edit("option", open + 1, open + 1, ` ${key}: ${codeFor(t)},`);
-        }
+        if (opt) found.push(option(opt, rest.join(".")));
       }
     }
   }
-  return undefined;
+  return found.find((e) => gaveIt(t, e)) ?? found[0];
+}
+
+/** Every place for a tweak, and what is `left` with no place: a vector may be set as a whole, by its numbers (position.y = 2), or both. */
+function placesFor(src: Src, v: string, t: Tweak): { edits: Edit[]; left?: Tweak } {
+  const edits: Edit[] = [];
+  let left: Tweak | undefined = t;
+  const all = placeFor(src, v, t);
+  if (all && (t.kind !== "vector" || gaveIt(t, all))) return { edits: [all] };
+  if (t.kind === "vector") {
+    const value = [...(t.value as number[])];
+    const was = Array.isArray(t.original) ? (t.original as number[]) : [];
+    let open = false;
+    for (const [i, n] of value.entries()) {
+      if (n === was[i]) continue;
+      const e = placeFor(src, v, { ...t, prop: `${t.prop}.${"xyzw"[i]}`, kind: "number", value: n, original: was[i] ?? null });
+      if (!e) open = true;
+      else {
+        edits.push(e);
+        value[i] = was[i] ?? n;
+      }
+    }
+    left = open ? { ...t, value } : undefined;
+  }
+  const whole = left && placeFor(src, v, left);
+  if (whole) return { edits: [...edits, whole] };
+  return { edits, ...(left ? { left } : {}) };
+}
+
+/** Code that gives the value in a way a new line after the object is made would not change: a method, a sum, the controls. */
+function setElsewhere(src: Src, v: string, prop: string): { line: number; code: string } | undefined {
+  const it = String.raw`(?<![\w$.])${esc(v)}\.`;
+  const p = it + esc(prop);
+  const ways = [
+    String.raw`${p}(?:\.\w+)?\s*(?:[-+*/%]=|\+\+|--)`,
+    String.raw`${p}\.(?:set\w*|copy|from\w+|add\w*|sub\w*|multiply\w*|divide\w*|apply\w*|lerp\w*|offsetHSL|normalize|negate)\s*\(`,
+    ...(prop === "rotation" ? [String.raw`${it}(?:lookAt|rotate\w+|setRotation\w+|quaternion\.\w+)\s*\(`, String.raw`\w*Controls\s*\(\s*${esc(v)}\b`] : []),
+    ...(prop === "position" ? [String.raw`${it}translate\w+\s*\(`] : []),
+  ];
+  const m = new RegExp(ways.join("|")).exec(src.text);
+  if (!m) return undefined;
+  const line = lineOf(src.raw, m.index);
+  return { line, code: src.raw.split("\n")[line - 1]!.trim().slice(0, 120) };
 }
 
 /** The new line for a value the code never sets: after the statement that made or named the object. */
@@ -297,20 +427,29 @@ export function planSave(root: string, list: readonly Tweak[]): SavePlan {
       plan.missing.push({ tweak: t, why: t.object === "camera" || t.object === "renderer" || t.object === "scene" || t.object === "fog" ? `no \`new ...\` for the ${t.object} in the code` : `the code never names an object "${t.object}" (.name = '${t.object}'); it may come from a model, so set it after the model loads` });
       continue;
     }
-    let done: Edit | undefined;
-    for (const h of hs) {
-      done = placeFor(h.src, h.v, t);
-      if (done) break;
+    let h = hs[0]!;
+    let { edits: done, left } = placesFor(h.src, h.v, t);
+    for (const other of hs.slice(1)) {
+      if (done.length) break;
+      h = other;
+      ({ edits: done, left } = placesFor(h.src, h.v, t));
     }
-    if (!done) {
-      const h = hs[0]!;
+    if (left) {
+      if (!done.length) h = hs[0]!;
       if (t.prop.includes(".") && !/^(?:material|shadow|position|rotation|scale)\./.test(t.prop)) {
         plan.missing.push({ tweak: t, why: `no place for ${t.prop} found on ${h.v} in ${h.src.file}` });
         continue;
       }
-      done = insertFor(h.src, h.v, h.at, t);
+      const other = setElsewhere(h.src, h.v, t.prop);
+      if (other) {
+        plan.missing.push({ tweak: t, why: `${h.src.file}:${other.line} sets it another way (${other.code}); change it there by hand` });
+        continue;
+      }
+      done = [...done, insertFor(h.src, h.v, h.at, left)];
     }
-    plan.edits.push({ ...done, tweak: t });
+    const sum = done.find((e) => e.calculated);
+    if (sum) plan.missing.push({ tweak: t, why: `${sum.file}:${sum.line} calculates it (${sum.from.trim()}); it is now ${show(t.value)} in the page, change the calculation by hand` });
+    else plan.edits.push(...done.map((e) => ({ ...e, tweak: t })));
   }
   // apply per file from the end, so offsets stay right; two tweaks on the same span: the later one wins
   const byFile = new Map<string, (Edit & { tweak: Tweak })[]>();
@@ -340,6 +479,17 @@ const show = (v: unknown): string => (Array.isArray(v) ? `[${v.join(", ")}]` : S
 
 export function formatSet(r: SetResult): string {
   return [`${r.object}.${r.prop}: ${show(r.before)} → ${show(r.after)}`, ...r.errors.slice(0, 3).map((e) => `page error: ${e}`), "Next: three_look (or three_page op screenshot) to see it; three_tune op save when it looks right."].join("\n");
+}
+
+/** What read found; `plan`: where it goes in the code, when the project folder is known. */
+export function formatRead(r: ReadResult, plan: SavePlan | undefined): string {
+  const out = [r.tweaks.length ? `${r.tweaks.length} value(s) changed in the page since it loaded:` : "No value was changed by hand since the page loaded."];
+  if (r.tweaks.length) out.push(plan ? formatSave(plan, undefined) : `${formatTweaks(r.tweaks)}\nPass path (the project folder) to see where each one goes in the code.`);
+  for (const { change: c, why } of r.unclear.slice(0, 10)) out.push(`not saved: ${c.object || c.type}.${c.prop} ${show(c.was)} → ${show(c.now)}: ${why}`);
+  if (r.unclear.length > 10) out.push(`+${r.unclear.length - 10} more like this`);
+  if (r.moving.length) out.push(`left out, changes by itself: ${r.moving.slice(0, 10).join(", ")}${r.moving.length > 10 ? ` +${r.moving.length - 10} more` : ""}`);
+  if (r.added) out.push(`${r.added} object(s) came into the scene after the page loaded; a change to them is seen from now on.`);
+  return out.join("\n");
 }
 
 export function formatTweaks(list: readonly Tweak[]): string {

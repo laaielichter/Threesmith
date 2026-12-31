@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { findChromium } from "../src/check/browser.js";
+import type { Image } from "../src/check/png.js";
 import { annotator, apiNames, compare, compareCaptures, formatCompare, type Annotator, type Capture } from "../src/compare/compare.js";
 import { publishedVersions } from "../src/compare/releases.js";
 import { project, THREE_DIR } from "./helpers.js";
@@ -56,6 +57,16 @@ describe("compare by meaning", () => {
     expect(compareCaptures(a, a, none, {}).changes).toEqual([]);
   });
 
+  it("leaves out edges smoothed another way between two renderers, and only there", () => {
+    const row = (...v: number[]): Image => ({ width: v.length, height: 1, data: new Uint8Array(v.flatMap((n) => [n, n, n, 255])) });
+    const edge = [row(0, 0, 80, 200, 200), row(0, 0, 140, 200, 200)] as const;
+    const moved = [row(0, 0, 0, 0, 200), row(0, 200, 200, 200, 200)] as const;
+    const pixels = (a: Image, b: Image, drawnBy?: [string, string]) => compareCaptures(cap(drawnBy ? { drawnBy: drawnBy[0] } : {}), cap(drawnBy ? { drawnBy: drawnBy[1] } : {}), none, { base: a, target: b }).pixels.ratio;
+    expect(pixels(...edge, ["WebGL", "WebGPU"])).toBe(0);
+    expect(pixels(...moved, ["WebGL", "WebGPU"])).toBeGreaterThan(0);
+    expect(pixels(...edge)).toBe(0.2);
+  });
+
   it("marks the entries this code uses, and ignores a copy of three inside the project", () => {
     const dir = gamePage(PBR);
     const ann = annotator(dir, 187, 188);
@@ -110,6 +121,73 @@ describe.skipIf(!have)("three_compare (needs Chromium)", () => {
     expect(r.ok).toBe(false);
     expect(r.problems[0]).toMatch(/loaded no three build file Threesmith could swap/);
   });
+});
+
+/** Random places, shadows and a light: what differs between the renderers for no reason of the page has to stay out. */
+const LIT = `import * as THREE from 'three';
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(320, 240);
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(50, 320 / 240, 0.1, 100);
+camera.position.set(0, 2, 5); camera.lookAt(0, 0, 0);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshStandardMaterial({ color: 0x808080, roughness: 1 }));
+floor.name = 'Floor'; floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+for (let i = 0; i < 12; i++) {
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), new THREE.MeshLambertMaterial({ color: 0xcc4422 }));
+  box.name = 'Box' + i; box.castShadow = true; box.position.set(Math.random() * 3 - 1.5, 0.15 + Math.random(), Math.random() * 3 - 1.5); scene.add(box);
+}
+scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.5); sun.position.set(2, 4, 3); sun.castShadow = true; scene.add(sun);
+renderer.setAnimationLoop((t) => { scene.rotation.y = t / 5000 + Math.random() * 0.01; renderer.render(scene, camera); });
+`;
+const GLSL = `import * as THREE from 'three';
+const renderer = new THREE.WebGLRenderer();
+renderer.setSize(320, 240);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(50, 320 / 240, 0.1, 100);
+camera.position.z = 3;
+const uniforms = THREE.UniformsUtils.merge([{ tint: { value: new THREE.Color(1, 0.4, 0) } }]);
+const box = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.ShaderMaterial({ uniforms, fragmentShader: 'uniform vec3 tint; void main() { gl_FragColor = vec4(tint, 1.0); }' }));
+box.name = 'Box'; scene.add(box);
+renderer.render(scene, camera);
+`;
+
+describe.skipIf(!have)("three_compare with renderer: webgpu (needs Chromium)", () => {
+  const swap = (script: string, extraInit?: string[]) => compare({ target: gamePage(script), base: THREE_DIR, renderer: "webgpu", wait: 500, ...(extraInit ? { extraInit } : {}) });
+
+  it("finds no difference in a page with built-in materials", async (ctx) => {
+    const r = await swap(LIT);
+    if (r.target.drawnBy !== "WebGPU") return ctx.skip(`no WebGPU adapter in this Chromium (${r.target.drawnBy}); see threesmith doctor --env`);
+    expect([r.base.drawnBy, r.problems, r.changes, r.verdict, r.ok]).toEqual(["WebGL", [], [], "same", true]);
+    expect(r.target.info?.calls).toBe(r.base.info?.calls);
+    expect(formatCompare(r)).toMatch(/^Threesmith compare: OK WebGL r187 .* → WebGPU r187 .*: no difference/);
+  }, 60_000);
+
+  it("reports a ShaderMaterial as not supported, at its line", async (ctx) => {
+    const r = await swap(GLSL);
+    if (r.target.drawnBy !== "WebGPU") return ctx.skip(`no WebGPU adapter in this Chromium (${r.target.drawnBy}); see threesmith doctor --env`);
+    expect([r.problems, r.verdict, r.ok]).toEqual([[], "broken", false]);
+    const error = r.changes.find((c) => c.kind === "error-new");
+    expect(error?.message).toContain('Material "ShaderMaterial" is not compatible');
+    expect(error?.explainedBy).toMatchObject([{ id: "glsl-material", at: "main.js:9" }]);
+    expect(formatCompare(r)).toContain("expected: main.js:9 ShaderMaterial is GLSL and does not run under WebGPURenderer – port it to a node material");
+  }, 60_000);
+
+  it("says when WebGPU fell back to WebGL 2", async () => {
+    const r = await swap(LIT, ["Object.defineProperty(navigator, 'gpu', { value: undefined });"]);
+    expect([r.base.drawnBy, r.target.drawnBy, r.ok]).toEqual(["WebGL", "WebGPURenderer on WebGL 2", false]);
+    expect(formatCompare(r)).toContain("WebGPURenderer fell back to WebGL 2");
+  }, 60_000);
+
+  it("refuses a release beside the renderer, a page without one, and a three without a WebGPU build", async () => {
+    await expect(compare({ target: gamePage(GLSL), with: "r186", renderer: "webgpu" })).rejects.toThrow("not both");
+    await expect(compare({ target: gamePage(GLSL), base: fakeRelease("171"), renderer: "webgpu" })).rejects.toThrow("r172 and later");
+    const r = await swap("import * as THREE from 'three'; new THREE.Scene();");
+    expect(r.problems).toEqual(["the page made no renderer, so there is nothing to compare"]);
+  }, 60_000);
 });
 
 let online = false;

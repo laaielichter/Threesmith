@@ -2,7 +2,7 @@ import { recordUnexplained } from "../dream/signals.js";
 import { readFileSync, statSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import type { Browser, CDPSession, Page } from "playwright-core";
-import { findChromium, loadPlaywright, WEBGL_ARGS, WEBGPU_ARGS } from "./browser.js";
+import { findChromium, launchOther, loadPlaywright, WEBGL_ARGS, WEBGPU_ARGS, type BrowserName } from "./browser.js";
 import { clockInit, clockSettings, markVirtual } from "./clock.js";
 import { serveStatic, type StaticServer } from "./server.js";
 import { indexFor } from "../core.js";
@@ -11,6 +11,7 @@ import { explain, parseShaderErrors } from "../explain/explain.js";
 import { locateCode } from "../explain/locate.js";
 import type { Issue } from "./check.js";
 import { swapPath } from "../compare/releases.js";
+import { isRendererModule, rendererModule, type RendererSwap } from "../compare/renderer.js";
 import { CancelledError, currentSignal } from "../abort.js";
 
 /** How to open a page: the options check, play, perf and leaks share. */
@@ -25,6 +26,8 @@ export interface PageOptions {
   height?: number;
   /** Also try WebGPU (best effort). */
   webgpu?: boolean;
+  /** Default chromium. The others have no CDP session, so only check offers them. */
+  browser?: BrowserName;
   /** Where screenshots and run state live. Default <folder>/.threesmith. */
   stateDir?: string;
   /** Console warnings and failed requests that are not a problem. Substring match. */
@@ -39,6 +42,8 @@ export interface PageOptions {
   extraInit?: string[];
   /** Serve this three package (a folder with build/) for every three file the page loads (three_compare; see swapPath). */
   swapThree?: string;
+  /** With swapThree: the renderer `new WebGLRenderer()` makes in the page (see rendererModule). Not set: the page gets three as it is. */
+  swapRenderer?: "webgl" | RendererSwap;
   /** Stops the run and closes the browser when it aborts (an MCP call the client cancelled). Default: the signal of the running call. */
   signal?: AbortSignal;
   /** The whole run may take this long, in ms, before the browser is closed (default 300000, $THREESMITH_PAGE_DEADLINE_MS). */
@@ -217,12 +222,15 @@ export async function openPage(opts: PageOptions & { init?: string[] }): Promise
   const issues: Issue[] = [];
   const ignore = opts.ignore ?? [];
   const skip = (text: string) => ignore.some((i) => text.includes(i));
-  const executablePath = findChromium();
-  const browser = await pw.chromium.launch({
-    headless: true,
-    ...(executablePath ? { executablePath } : {}),
-    args: [...WEBGL_ARGS, ...(opts.webgpu ? WEBGPU_ARGS : [])],
-  });
+  const launchChromium = (): Promise<Browser> => {
+    const executablePath = findChromium();
+    return pw.chromium.launch({
+      headless: true,
+      ...(executablePath ? { executablePath } : {}),
+      args: [...WEBGL_ARGS, ...(opts.webgpu ? WEBGPU_ARGS : [])],
+    });
+  };
+  const browser = !opts.browser || opts.browser === "chromium" ? await launchChromium() : await launchOther(pw, opts.browser);
   try {
     server = isUrl ? undefined : await serveStatic(serveRoot);
   } catch (e) {
@@ -317,7 +325,8 @@ export async function openPage(opts: PageOptions & { init?: string[] }): Promise
     const push = () => add({ kind: "request-failed", severity: "error", message: `${r.url().slice(0, MAX_MESSAGE)} (${why})` });
     // Chromium reports a fetch whose body was read through a stream reader (three's FileLoader) as ERR_ABORTED at
     // the end, although the whole response arrived: only a request without a good response failed.
-    if (why !== "net::ERR_ABORTED") return void push();
+    // Firefox and WebKit have their own words for a cancelled request.
+    if (!/^(net::ERR_ABORTED|NS_BINDING_ABORTED|(Load request )?cancell?ed)$/i.test(why)) return void push();
     // a response of 400 or more is already reported by the "response" handler
     void r.response().then((res) => (res ? undefined : push()), push);
   });
@@ -394,12 +403,13 @@ export async function openPage(opts: PageOptions & { init?: string[] }): Promise
       (u) => swapPath(u.href) !== undefined,
       async (route) => {
         const rel = swapPath(route.request().url())!;
-        let body: Buffer | undefined;
+        let body: Buffer | string | undefined;
         try {
           body = readFileSync(join(pkg, ...rel.split("/")));
         } catch {
           body = undefined;
         }
+        if (body && opts.swapRenderer && isRendererModule(rel, route.request().url())) body = rendererModule(rel, opts.swapRenderer);
         if (!opened.swapped.includes(rel)) opened.swapped.push(rel);
         if (!body) return route.fulfill({ status: 404, body: `not in this three release: ${rel}` });
         return route.fulfill({ status: 200, body, headers: { "content-type": /\.json$/.test(rel) ? "application/json" : rel.endsWith(".wasm") ? "application/wasm" : "text/javascript; charset=utf-8", "cache-control": "no-store", "access-control-allow-origin": "*" } });

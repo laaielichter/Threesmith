@@ -1,11 +1,14 @@
 import type { Page } from "playwright-core";
+import { levenshtein } from "../api/lookup.js";
 import type { Step } from "./check.js";
 import { advance, framesFor, settle, virtualDt } from "./clock.js";
+import { connectGamepad, gamepadMs, gamepadState, gestureMs, runGesture, setGamepad, type GamepadStep, type TouchStep } from "./input.js";
 
 /**
  * Steps for play, perf, leaks and scenarios: check's steps plus
  * `frames` (wait n animation frames), `hold` (keep a key down for ms), `eval` (run code in the page, with
- * scene/renderer/camera/$/$$ in scope) and `until` (wait until an expression is true).
+ * scene/renderer/camera/$/$$ in scope), `until` (wait until an expression is true), and the thumbs of input.ts:
+ * `tap`, `swipe`, `pinch` and `gamepad`.
  */
 /** What RUN_INIT puts on window.__threesmith, as far as the steps use it. */
 interface PageRuntime {
@@ -16,12 +19,14 @@ interface PageRuntime {
 
 export type PlayStep =
   | Step
+  | TouchStep
+  | GamepadStep
   | { type: "frames"; n: number }
   | { type: "hold"; key: string; ms: number }
   | { type: "eval"; js: string }
   | { type: "until"; js: string; timeout?: number };
 
-const FIELDS: Record<string, [string, "number" | "string" | "point"][]> = {
+const FIELDS: Record<string, [string, "number" | "string" | "point" | "number?"][]> = {
   wait: [["ms", "number"]],
   click: [],
   press: [["key", "string"]],
@@ -30,6 +35,10 @@ const FIELDS: Record<string, [string, "number" | "string" | "point"][]> = {
   "wait-for": [["selector", "string"]],
   frames: [["n", "number"]],
   hold: [["key", "string"], ["ms", "number"]],
+  tap: [],
+  swipe: [["from", "point"], ["to", "point"], ["ms", "number?"]],
+  pinch: [["x", "number"], ["y", "number"], ["from", "number"], ["to", "number"], ["ms", "number?"]],
+  gamepad: [["ms", "number?"]],
   eval: [["js", "string"]],
   until: [["js", "string"]],
 };
@@ -46,11 +55,18 @@ export function parsePlaySteps(input: string | unknown): PlayStep[] {
     if (!o || !fields) throw new Error(`step ${i + 1}: unknown step ${JSON.stringify(s)}; types: ${STEP_TYPES.join(", ")}`);
     for (const [name, kind] of fields) {
       const v = o[name];
-      const ok = kind === "point" ? Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === "number") : typeof v === kind;
-      if (!ok) throw new Error(`step ${i + 1} (${String(o["type"])}): "${name}" must be ${kind === "point" ? "[x, y]" : `a ${kind}`}`);
+      const ok = kind === "number?" ? v === undefined || typeof v === "number" : kind === "point" ? Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === "number") : typeof v === kind;
+      if (!ok) throw new Error(`step ${i + 1} (${String(o["type"])}): "${name}" must be ${kind === "point" ? "[x, y]" : `a ${kind.replace("?", "")}`}`);
     }
-    if (o["type"] === "click" && typeof o["selector"] !== "string" && !(typeof o["x"] === "number" && typeof o["y"] === "number")) {
-      throw new Error(`step ${i + 1} (click): give a "selector" or "x" and "y"`);
+    if ((o["type"] === "click" || o["type"] === "tap") && typeof o["selector"] !== "string" && !(typeof o["x"] === "number" && typeof o["y"] === "number")) {
+      throw new Error(`step ${i + 1} (${o["type"]}): give a "selector" or "x" and "y"`);
+    }
+    if (o["type"] === "gamepad") {
+      try {
+        gamepadState(o as GamepadStep);
+      } catch (e) {
+        throw new Error(`step ${i + 1} (gamepad): ${(e as Error).message}`);
+      }
     }
   });
   return data as PlayStep[];
@@ -62,19 +78,64 @@ export function stepLabel(s: PlayStep): string {
   const short = (t: string) => (t.length > 60 ? `${t.slice(0, 57)}...` : t).replace(/\s+/g, " ");
   switch (s.type) {
     case "wait": return `wait ${s.ms}ms`;
-    case "click": return s.selector ? `click ${s.selector}` : `click ${s.x ?? 0},${s.y ?? 0}`;
+    case "click":
+    case "tap": return `${s.type} ${s.selector ?? `${s.x ?? 0},${s.y ?? 0}`}`;
     case "press": return `press ${key(s.key)}`;
     case "drag": return `drag ${s.from.join(",")} -> ${s.to.join(",")}`;
     case "wheel": return `wheel ${s.deltaY}`;
     case "wait-for": return `wait-for ${s.selector}`;
     case "frames": return `frames ${s.n}`;
     case "hold": return `hold ${key(s.key)} ${s.ms}ms`;
+    case "swipe": return `swipe ${s.from.join(",")} -> ${s.to.join(",")} ${gestureMs(s)}ms`;
+    case "pinch": return `pinch ${s.x},${s.y} ${s.from} -> ${s.to} ${gestureMs(s)}ms`;
+    case "gamepad": return ["gamepad", s.buttons?.join("+"), s.left && `left ${s.left.join(",")}`, s.right && `right ${s.right.join(",")}`, `${gamepadMs(s)}ms`].filter(Boolean).join(" ");
     case "eval": return `eval ${short(s.js)}`;
     case "until": return `until ${short(s.js)}`;
   }
 }
 
 const MAX_MS = 60_000;
+
+/** Common ways of typing a browser key name, and the name Playwright expects. */
+const KEY_ALIASES: Record<string, string> = {
+  up: "ArrowUp", down: "ArrowDown", left: "ArrowLeft", right: "ArrowRight",
+  spacebar: "Space", space: "Space", esc: "Escape", ctrl: "Control", control: "Control",
+  return: "Enter", enter: "Enter", shift: "Shift", alt: "Alt", option: "Alt", tab: "Tab",
+  backspace: "Backspace", delete: "Delete", del: "Delete", cmd: "Meta", command: "Meta",
+};
+
+/** Browser key names shown as examples and used for close-match suggestions. */
+const KEY_EXAMPLES = ["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter", "Escape", "Tab", "Backspace", "Delete", "Shift", "Control", "Alt", "Meta", "KeyW", "KeyA"];
+
+/** Closest browser key name for a mistaken one ("up" -> "ArrowUp"), when one is close. */
+export function suggestKey(key: string): string | undefined {
+  const k = key.trim();
+  if (!k) return undefined;
+  const alias = KEY_ALIASES[k.toLowerCase()];
+  if (alias) return alias;
+  let best: string | undefined;
+  let bestDistance = 3;
+  for (const name of KEY_EXAMPLES) {
+    const d = levenshtein(k.toLowerCase(), name.toLowerCase(), 2);
+    if (d < bestDistance) {
+      bestDistance = d;
+      best = name;
+    }
+  }
+  return best;
+}
+
+/** Error for a key Playwright does not know: names the closest browser key and gives examples. */
+export function keyError(key: string): Error {
+  const hint = suggestKey(key);
+  return new Error(`Unknown key: "${key}".${hint ? ` Did you mean "${hint}"?` : ""} Browser key names look like Space, ArrowUp, ArrowDown, Enter, Escape, Shift, Control or KeyW.`);
+}
+
+/** Turns Playwright's bare `Unknown key` into an error with the closest name and examples. */
+export function keyboardError(key: string, e: unknown): unknown {
+  const msg = String((e as Error)?.message ?? e);
+  return /Unknown key/i.test(msg) ? keyError(key) : e;
+}
 
 /** Waits n animation frames; resolves after `fallbackMs` per frame too, so a page without a loop does not hang. */
 export async function waitFrames(page: Page, n: number): Promise<void> {
@@ -99,7 +160,11 @@ export async function runStep(page: Page, step: PlayStep): Promise<unknown> {
       else await page.mouse.click(step.x ?? 0, step.y ?? 0);
       return undefined;
     case "press":
-      await page.keyboard.press(step.key);
+      try {
+        await page.keyboard.press(step.key);
+      } catch (e) {
+        throw keyboardError(step.key, e);
+      }
       return undefined;
     case "drag":
       await page.mouse.move(step.from[0], step.from[1]);
@@ -117,11 +182,34 @@ export async function runStep(page: Page, step: PlayStep): Promise<unknown> {
       await waitFrames(page, step.n);
       return undefined;
     case "hold":
-      await page.keyboard.down(step.key);
+      try {
+        await page.keyboard.down(step.key);
+      } catch (e) {
+        throw keyboardError(step.key, e);
+      }
       try {
         await settle(page, Math.min(step.ms, MAX_MS));
       } finally {
         await page.keyboard.up(step.key);
+      }
+      return undefined;
+    case "tap":
+      if (step.selector) await page.tap(step.selector, { timeout: 5000 });
+      else await page.touchscreen.tap(step.x ?? 0, step.y ?? 0);
+      return undefined;
+    case "swipe":
+    case "pinch":
+      await runGesture(page, step);
+      return undefined;
+    case "gamepad":
+      if (await connectGamepad(page)) await waitFrames(page, 1);
+      await setGamepad(page, step);
+      try {
+        // a pad is only read once per frame: a page slower than the step must still see it
+        if (virtualDt(page) === undefined) await waitFrames(page, 1);
+        await settle(page, gamepadMs(step));
+      } finally {
+        await setGamepad(page);
       }
       return undefined;
     case "eval": {

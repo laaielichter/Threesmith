@@ -6,12 +6,13 @@ import { contactSheet } from "./capture.js";
 import type { Issue } from "./check.js";
 import { advance, settle } from "./clock.js";
 import { diff } from "./diff.js";
+import { connectGamepad, fingers, gamepadMs, gestureMs, setGamepad, touch } from "./input.js";
 import { placeOf } from "./look.js";
 import type { OpenedPage, PageOptions } from "./page.js";
 import { openRunPage, runSteps } from "./play.js";
 import { decodePng, encodePng, type Image } from "./png.js";
 import { diffSnapshots, SNAPSHOT_EVAL, type SceneDiff, type Snapshot } from "./scene-state.js";
-import { runStep, stepLabel, type PlayStep } from "./steps.js";
+import { keyboardError, runStep, stepLabel, type PlayStep } from "./steps.js";
 import { formatIssues, round } from "./util.js";
 import { makeStateDir } from "../project/journal.js";
 
@@ -33,7 +34,7 @@ const THRESHOLD = 14;
 const SEEN = 0.0004;
 
 export interface FeelOptions extends PageOptions {
-  /** The one input to measure: click, press, hold, drag, wheel or eval. */
+  /** The one input to measure: click, press, hold, drag, wheel, tap, swipe, pinch, gamepad or eval. */
   input: PlayStep;
   /** Steps that bring the page to where the input is given; they run in both runs. */
   steps?: PlayStep[];
@@ -124,29 +125,57 @@ export function framesToWatch(ms: number): number[] {
   return out;
 }
 
-const INPUTS = ["click", "press", "hold", "drag", "wheel", "eval"];
+const INPUTS = ["click", "press", "hold", "drag", "wheel", "tap", "swipe", "pinch", "gamepad", "eval"];
 
-/** Where the pointer must be before the input: moving it there is not the input (it happens in both runs). */
+/** What must be there before the input, and is not the input (it happens in both runs): the pointer in its place, a gamepad that is plugged in. */
 async function aim(page: Page, s: PlayStep): Promise<void> {
   if (s.type === "click") {
     if (s.selector) await page.hover(s.selector, { timeout: 5000 });
     else await page.mouse.move(s.x ?? 0, s.y ?? 0);
   } else if (s.type === "drag") await page.mouse.move(s.from[0], s.from[1]);
+  else if (s.type === "tap" && s.selector) await page.tap(s.selector, { trial: true, timeout: 5000 });
+  else if (s.type === "gamepad") await connectGamepad(page);
 }
 
-/** Gives the input; returns what ends it (the key or button coming up) and after how many frames. */
-async function begin(page: Page, s: PlayStep): Promise<{ after: number; end: () => Promise<unknown> } | undefined> {
+/** A part of the input that comes later, `after` this many frames: the key coming up, a finger moving. */
+interface Later {
+  after: number;
+  run: () => Promise<unknown>;
+}
+
+/** Gives the input; returns the rest of it, in order. The last one ends it. */
+async function begin(page: Page, s: PlayStep): Promise<Later[]> {
   const frames = (ms: number) => Math.max(1, Math.round(ms / DT));
   if (s.type === "press" || s.type === "hold") {
-    await page.keyboard.down(s.key);
-    return { after: frames(s.type === "hold" ? s.ms : TAP_MS), end: () => page.keyboard.up(s.key) };
+    try {
+      await page.keyboard.down(s.key);
+    } catch (e) {
+      throw keyboardError(s.key, e);
+    }
+    return [{ after: frames(s.type === "hold" ? s.ms : TAP_MS), run: () => page.keyboard.up(s.key) }];
   }
   if (s.type === "click") {
     await page.mouse.down();
-    return { after: frames(TAP_MS), end: () => page.mouse.up() };
+    return [{ after: frames(TAP_MS), run: () => page.mouse.up() }];
+  }
+  if (s.type === "tap") {
+    const box = s.selector ? await page.locator(s.selector).first().boundingBox() : { x: s.x ?? 0, y: s.y ?? 0, width: 0, height: 0 };
+    if (!box) throw new Error(`${s.selector} is not visible`);
+    await touch(page, "touchStart", [[box.x + box.width / 2, box.y + box.height / 2]]);
+    return [{ after: frames(TAP_MS), run: () => touch(page, "touchEnd") }];
+  }
+  if (s.type === "swipe" || s.type === "pinch") {
+    await touch(page, "touchStart", fingers(s, 0));
+    const n = frames(gestureMs(s));
+    const moves = Array.from({ length: n }, (_, i) => ({ after: i + 1, run: () => touch(page, "touchMove", fingers(s, (i + 1) / n)) }));
+    return [...moves, { after: n, run: () => touch(page, "touchEnd") }];
+  }
+  if (s.type === "gamepad") {
+    await setGamepad(page, s);
+    return [{ after: frames(gamepadMs(s)), run: () => setGamepad(page) }];
   }
   await runStep(page, s);
-  return undefined;
+  return [];
 }
 
 interface Run {
@@ -160,7 +189,7 @@ interface Run {
 }
 
 async function record(opts: FeelOptions, frames: readonly number[], withInput: boolean): Promise<Run> {
-  const o = await openRunPage({ ...opts, seed: opts.seed ?? 1, fixedDt: DT, extraInit: [...(opts.extraInit ?? []), "window.__tsClock.reseed = true;", SOUND_INIT] });
+  const o = await openRunPage({ ...opts, steps: [...(opts.steps ?? []), opts.input], seed: opts.seed ?? 1, fixedDt: DT, extraInit: [...(opts.extraInit ?? []), "window.__tsClock.reseed = true;", SOUND_INIT] });
   const run: Run = { o, shots: [], at: 0, sounds: [], scene: {} };
   try {
     if (!o.loaded) return run;
@@ -178,21 +207,18 @@ async function record(opts: FeelOptions, frames: readonly number[], withInput: b
       await advance(o.page, 2);
       run.before = await shot(0);
       run.at = (await o.page.evaluate("performance.now()")) as number;
-      let release = withInput ? await begin(o.page, opts.input) : undefined;
+      const later = withInput ? await begin(o.page, opts.input) : [];
       let now = 0;
       for (const f of frames) {
         while (now < f) {
-          const to = release && release.after < f ? Math.max(now, release.after) : f;
+          const to = Math.min(f, later[0]?.after ?? f);
           if (to > now) await advance(o.page, to - now);
           now = to;
-          if (release && now >= release.after) {
-            await release.end();
-            release = undefined;
-          }
+          while (later[0] && later[0].after <= now) await later.shift()!.run();
         }
         run.shots.push(await shot(f));
       }
-      if (release) await release.end();
+      await later.at(-1)?.run();
     } catch (e) {
       if (o.stopped) throw o.stopped;
       o.issues.push({ kind: "step-failed", severity: "error", message: `the input (${stepLabel(opts.input)}) failed: ${(e as Error).message.split("\n")[0]}` });

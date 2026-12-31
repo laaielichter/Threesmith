@@ -684,6 +684,92 @@
   ]
  },
  {
+  "id": "vehicle.wheeled.skateboard",
+  "name": "skateboard",
+  "description": "A skateboard with a raised nose and tail, two tilting trucks and four wheels.",
+  "aliases": [
+   "skateboard",
+   "skate board",
+   "skateplank"
+  ],
+  "extends": "vehicle.wheeled",
+  "hints": [
+   "grip tape",
+   "kickflip",
+   "ollie",
+   "skatepark"
+  ],
+  "parts": [
+   {
+    "name": "Deck",
+    "role": "body",
+    "required": true,
+    "count": 1,
+    "aliases": [
+     "deck",
+     "board",
+     "plank"
+    ],
+    "replaces": [
+     "Body"
+    ],
+    "note": "The grip tape faces up. The longer, higher nose points towards +Z."
+   },
+   {
+    "name": "Truck",
+    "role": "steering",
+    "required": true,
+    "count": 2,
+    "moves": [
+     {
+      "kind": "steer",
+      "axis": "z"
+     }
+    ],
+    "pivot": "mount",
+    "aliases": [
+     "truck",
+     "hanger"
+    ],
+    "note": "The baseplate stays on the deck. Tilt the hanger and both wheels together about the bushing under the deck."
+   },
+   {
+    "name": "Wheel",
+    "role": "wheel",
+    "required": true,
+    "count": 4,
+    "moves": [
+     {
+      "kind": "spin",
+      "axis": "x"
+     }
+    ],
+    "pivot": "hub",
+    "aliases": [
+     "wheel",
+     "wiel"
+    ],
+    "note": "Each wheel spins around its own hub on the truck axle."
+   }
+  ],
+  "scale": {
+   "length": [
+    0.7,
+    0.9
+   ],
+   "width": [
+    0.18,
+    0.23
+   ],
+   "height": [
+    0.1,
+    0.16
+   ],
+   "source": "General knowledge of street skateboards with decks about 28 to 35 inches long and wheels about 48 to 70 mm in diameter.",
+   "confidence": "C"
+  }
+ },
+ {
   "id": "vehicle.wheeled.bicycle",
   "name": "bicycle",
   "description": "A pedal bicycle.",

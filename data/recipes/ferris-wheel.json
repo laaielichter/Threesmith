@@ -1,0 +1,305 @@
+{
+ "version": 1,
+ "name": "ferris-wheel",
+ "archetype": "prop.ferris-wheel",
+ "description": "A Ferris wheel facing +Z: a steel base on the ground, two A-frame supports holding the axle, a big wheel with two rims and twelve spokes, and upright passenger cabins hanging around the rim. The Wheel node turns about its hub (the z axis), while the cabins stay upright so a spin animation is a single rotation of the wheel.",
+ "params": [
+  {
+   "name": "radius",
+   "type": "number",
+   "default": 4.0,
+   "min": 2.0,
+   "max": 8.0,
+   "description": "Radius of the wheel in metres."
+  },
+  {
+   "name": "cabins",
+   "type": "integer",
+   "default": 8,
+   "min": 4,
+   "max": 16,
+   "description": "Number of passenger cabins around the rim."
+  }
+ ],
+ "materials": {
+  "frame_paint": {
+   "color": [
+    0.18,
+    0.2,
+    0.24,
+    1
+   ],
+   "metallic": 0.4,
+   "roughness": 0.5
+  },
+  "wheel_metal": {
+   "color": [
+    0.78,
+    0.8,
+    0.84,
+    1
+   ],
+   "metallic": 0.6,
+   "roughness": 0.35
+  },
+  "cabin_paint": {
+   "color": [
+    0.78,
+    0.12,
+    0.1,
+    1
+   ],
+   "metallic": 0.1,
+   "roughness": 0.45
+  },
+  "cabin_roof": {
+   "color": [
+    0.92,
+    0.92,
+    0.88,
+    1
+   ],
+   "metallic": 0,
+   "roughness": 0.5
+  }
+ },
+ "nodes": [
+  {
+   "name": "FerrisRide",
+   "vars": {
+    "R": "$radius",
+    "H": "$radius + 0.95"
+   },
+   "children": [
+    {
+     "name": "Frame",
+     "shape": "box",
+     "size": [
+      "0.9 * $R",
+      "0.12",
+      "1.4"
+     ],
+     "offset": [
+      0,
+      0.06,
+      0
+     ],
+     "bevel": 0.03,
+     "material": "frame_paint",
+     "children": [
+      {
+       "name": "Strut_FL",
+       "shape": "tube",
+       "segments": 10,
+       "material": "frame_paint",
+       "path": [
+        [
+         "0.42 * $R",
+         0.12,
+         0.55
+        ],
+        [
+         0,
+         "$H",
+         0.55
+        ]
+       ],
+       "radius": 0.055
+      },
+      {
+       "name": "Strut_FR",
+       "shape": "tube",
+       "segments": 10,
+       "material": "frame_paint",
+       "path": [
+        [
+         "-0.42 * $R",
+         0.12,
+         0.55
+        ],
+        [
+         0,
+         "$H",
+         0.55
+        ]
+       ],
+       "radius": 0.055
+      },
+      {
+       "name": "Strut_BL",
+       "shape": "tube",
+       "segments": 10,
+       "material": "frame_paint",
+       "path": [
+        [
+         "0.42 * $R",
+         0.12,
+         -0.55
+        ],
+        [
+         0,
+         "$H",
+         -0.55
+        ]
+       ],
+       "radius": 0.055
+      },
+      {
+       "name": "Strut_BR",
+       "shape": "tube",
+       "segments": 10,
+       "material": "frame_paint",
+       "path": [
+        [
+         "-0.42 * $R",
+         0.12,
+         -0.55
+        ],
+        [
+         0,
+         "$H",
+         -0.55
+        ]
+       ],
+       "radius": 0.055
+      }
+     ]
+    },
+    {
+     "name": "Axle",
+     "at": [
+      0,
+      "$H",
+      0
+     ],
+     "shape": "cylinder",
+     "axis": "z",
+     "segments": 20,
+     "material": "frame_paint",
+     "radius": 0.12,
+     "height": 1.3
+    },
+    {
+     "name": "Hub",
+     "at": [
+      0,
+      "$H",
+      0
+     ],
+     "children": [
+      {
+       "name": "Wheel",
+       "children": [
+        {
+         "name": "RimFront_{i}",
+         "repeat": {
+          "count": 24,
+          "around": "z"
+         },
+         "at": [
+          0,
+          "$R",
+          0.34
+         ],
+         "shape": "box",
+         "size": [
+          "0.27 * $R",
+          0.1,
+          0.1
+         ],
+         "bevel": 0.02,
+         "material": "wheel_metal"
+        },
+        {
+         "name": "RimBack_{i}",
+         "repeat": {
+          "count": 24,
+          "around": "z"
+         },
+         "at": [
+          0,
+          "$R",
+          -0.34
+         ],
+         "shape": "box",
+         "size": [
+          "0.27 * $R",
+          0.1,
+          0.1
+         ],
+         "bevel": 0.02,
+         "material": "wheel_metal"
+        },
+        {
+         "name": "SpokeFront_{i}",
+         "repeat": {
+          "count": 12,
+          "around": "z"
+         },
+         "at": [
+          0,
+          "$R / 2",
+          0.34
+         ],
+         "shape": "box",
+         "size": [
+          0.06,
+          "$R",
+          0.06
+         ],
+         "bevel": 0.01,
+         "material": "wheel_metal"
+        },
+        {
+         "name": "SpokeBack_{i}",
+         "repeat": {
+          "count": 12,
+          "around": "z"
+         },
+         "at": [
+          0,
+          "$R / 2",
+          -0.34
+         ],
+         "shape": "box",
+         "size": [
+          0.06,
+          "$R",
+          0.06
+         ],
+         "bevel": 0.01,
+         "material": "wheel_metal"
+        }
+       ]
+      },
+      {
+       "name": "Cabin_{i}",
+       "repeat": {
+        "count": "$cabins",
+        "around": "z"
+       },
+       "at": [
+        0,
+        "$R + 0.40",
+        0
+       ],
+       "rotate": [
+        0,
+        0,
+        "-$i * 360 / $cabins"
+       ],
+       "shape": "box",
+       "size": [
+        0.7,
+        0.7,
+        0.6
+       ],
+       "bevel": 0.08,
+       "material": "cabin_paint"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

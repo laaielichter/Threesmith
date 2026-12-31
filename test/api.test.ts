@@ -58,6 +58,8 @@ describe("api index (needs three in node_modules)", () => {
   });
   it("suggests near names for a typo", () => {
     expect(suggest(index!, "WebGLRendrer")).toContain("WebGLRenderer");
+    expect(suggest(index!, "")).toEqual([]);
+    expect(suggest(index!, "   ")).toEqual([]);
     const r = lookup(index!, "Geometry");
     expect(r.found).toBe(false);
   });

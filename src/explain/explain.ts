@@ -71,26 +71,30 @@ const propertyDetail = (index: ApiIndex | undefined, prop: string, cls: string):
   return close.length ? `${cls} has ${close.map((c) => "`" + c + "`").join(", ")}.` : `${cls} has no property like \`${prop}\`; three_api ${cls} lists them.`;
 };
 
+/** Reading one of these properties of undefined or null, as Chromium, Firefox and WebKit say it. */
+const readOfNothing = (names: string): RegExp =>
+  new RegExp(`Cannot read propert(?:y|ies) of (?:undefined|null) \\(reading '(?:${names})'\\)|can't access property "(?:${names})"|(?:undefined|null) is not an object \\(evaluating '[^'\\n]*\\.(?:${names})'\\)`);
+
 const PATTERNS: Pattern[] = [
   {
     id: "export-not-found",
-    re: /does not provide an export named '([\w$]+)'/,
+    re: /(?:does not|doesn't) provide an export named:? '([\w$]+)'|Importing binding name '([\w$]+)' is not found/,
     title: "Import of a name the module does not export",
     cause: "The name is imported from the wrong module (an addon from 'three', a WebGPU class from 'three', or a name that was removed or renamed in this release).",
     fix: "Import it from where it lives (addons: 'three/addons/...', WebGPU and node materials: 'three/webgpu'). Look it up with three_api.",
-    detail: (m, index) => where(index, m[1] ?? ""),
+    detail: (m, index) => where(index, m[1] ?? m[2] ?? ""),
   },
   {
     id: "not-a-constructor",
-    re: /(?:THREE\.)?([A-Z][\w$]*) is not a constructor/,
+    re: /(?:THREE\.)?([A-Z][\w$]*) is not a constructor|undefined is not a constructor \(evaluating 'new (?:THREE\.)?([A-Z][\w$]*)/,
     title: "A three.js class that is not there",
     cause: "The class was removed or renamed (Geometry, Face3, *BufferGeometry), or it is an addon used as THREE.X without importing it.",
     fix: "Use the current name and import addons explicitly. three_api tells whether it exists and where.",
-    detail: (m, index) => where(index, m[1] ?? ""),
+    detail: (m, index) => where(index, m[1] ?? m[2] ?? ""),
   },
   {
     id: "bare-specifier",
-    re: /Failed to resolve module specifier "(three[^"]*)"|Relative references must start with/,
+    re: /Failed to resolve module specifier "(three[^"]*)"|Relative references must start with|The specifier “three[^”]*” was a bare specifier|Module name, 'three[^']*' does not resolve/,
     title: "The browser cannot resolve 'three'",
     cause: "The page uses ES module imports of 'three' without a bundler and without an import map.",
     fix: 'Add <script type="importmap">{"imports":{"three":"<path>/three.module.js","three/addons/":"<path>/examples/jsm/"}}</script> before the module script, or build with Vite.',
@@ -104,21 +108,21 @@ const PATTERNS: Pattern[] = [
   },
   {
     id: "undefined-geometry",
-    re: /Cannot read propert(?:y|ies) of (?:undefined|null) \(reading '(isBufferGeometry|attributes|boundingSphere|index|groups|morphAttributes)'\)/,
+    re: readOfNothing("isBufferGeometry|attributes|boundingSphere|index|groups|morphAttributes"),
     title: "A Mesh without a geometry",
     cause: "A Mesh, Points or Line got undefined as its geometry (a typo, or a geometry from a model that was not loaded yet).",
     fix: "Check the variable you pass to new THREE.Mesh(); for loaded models, create the mesh inside the load callback or after `await loader.loadAsync(url)`.",
   },
   {
     id: "used-before-load",
-    re: /Cannot read propert(?:y|ies) of (?:undefined|null) \(reading '(scene|animations|position|rotation|scale|traverse|add|material|children)'\)/,
+    re: readOfNothing("scene|animations|position|rotation|scale|traverse|add|material|children"),
     title: "An object used before it exists",
     cause: "Most often a model from GLTFLoader used outside its callback: loading is asynchronous, so the variable is still undefined on the first frames.",
     fix: "Use `const gltf = await new GLTFLoader().loadAsync(url)` before starting the loop, or guard the code in the loop until the model is there.",
   },
   {
     id: "html-instead-of-model",
-    re: /Unexpected token '?<'?|JSON\.parse: unexpected character|is not valid JSON|Invalid typed array length|Unsupported asset|glTF versions >=2\.0 are supported|Unexpected end of JSON input/,
+    re: /Unexpected token '?<'?|JSON\.parse: unexpected character|JSON Parse error: Unrecognized token '<'|is not valid JSON|Invalid typed array length|Unsupported asset|glTF versions >=2\.0 are supported|Unexpected end of JSON input/,
     title: "A model or JSON file that is not what it claims to be",
     cause: "The URL returned an HTML page (a 404 page or the dev server's index.html) instead of the .gltf/.glb/.json file.",
     fix: "Fix the path (relative to the HTML page, or put the file in the public/ folder with Vite). The headless check lists failed requests with their URL.",
@@ -238,6 +242,27 @@ const PATTERNS: Pattern[] = [
     fix: "geometry.computeVertexNormals(), or use an unlit material (MeshBasicNodeMaterial).",
   },
   {
+    id: "tsl-fn-not-invoked",
+    re: /"Fn\(\)" was declared but not invoked|declared but not invoked\. Try calling it like "Fn\(\)/,
+    title: "A TSL Fn() was declared but never called",
+    cause: "Fn(() => { ... }) builds a shader function and returns it; passing that function into a node without calling it leaves the code inside the function out of the shader.",
+    fix: "Call the function that Fn() returns, as in Fn(() => { ... })(), or pass it to another Fn() instead of using its value as a node.",
+  },
+  {
+    id: "tsl-tovar-void",
+    re: /"\.toVar\(\)" can not be used with void type|toVar\(\)"? can not be used with void type/,
+    title: "toVar() called on a value that has no value",
+    cause: "toVar() stores a node in a shader variable, but the expression it is called on returns nothing (void), such as an assign() statement or a function call that returns no value.",
+    fix: "Call toVar() on an expression that returns a value, and keep assign() calls as statements without toVar().",
+  },
+  {
+    id: "tsl-compute-not-node",
+    re: /"\.compute\(\)" expects a "ComputeNode"|compute\(\)"? expects a "ComputeNode"/,
+    title: "compute() given something that is not a ComputeNode",
+    cause: "renderer.compute() (and computeAsync()) runs a ComputeNode on the GPU; it got a plain node or a value that is not wrapped in Fn(...)().compute() or a compute() helper.",
+    fix: "Pass a ComputeNode: wrap the work in Fn(() => { ... })().compute(count), or use the compute() method on a TSL node that creates one.",
+  },
+  {
     id: "include-not-resolved",
     re: /Can not resolve #include <([\w./]+)>/,
     title: "A shader includes a chunk that does not exist",
@@ -320,6 +345,20 @@ const PATTERNS: Pattern[] = [
     fix: "Call raycaster.setFromCamera(pointer, camera) before intersecting, or set raycaster.camera = camera.",
   },
   {
+    id: "audio-already-playing",
+    re: /\bAudio: Audio is already playing\./,
+    title: "The sound is already playing",
+    cause: "You called play() again on the same Audio object while it was still playing.",
+    fix: "Check sound.isPlaying before calling play(). To restart, call sound.stop() first. For overlapping sounds, use a separate Audio instance for each play.",
+  },
+  {
+    id: "audio-no-playback-control",
+    re: /\bAudio: this Audio has no playback control\./,
+    title: "The source controls audio playback",
+    cause: "A media element, MediaStream or AudioNode supplies the sound, so sound.hasPlaybackControl is false.",
+    fix: "Call element.play() and element.pause() on the media element. To rewind after pausing, set element.currentTime = 0. For a stream or audio node, control the source directly.",
+  },
+  {
     id: "ktx2-detect-support",
     re: /KTX2Loader: Missing initialization with `?\.detectSupport/,
     title: "KTX2Loader used before detectSupport()",
@@ -328,14 +367,14 @@ const PATTERNS: Pattern[] = [
   },
   {
     id: "needs-update-undefined",
-    re: /Cannot set propert(?:y|ies) of undefined \(setting 'needsUpdate'\)|can't access property "needsUpdate"/,
+    re: /Cannot set propert(?:y|ies) of undefined \(setting 'needsUpdate'\)|can't access property "needsUpdate"|undefined is not an object \(evaluating '[^'\n]*\.needsUpdate =/,
     title: "needsUpdate set on something that does not exist",
     cause: "A ShaderMaterial with `lights: true` but without UniformsLib.lights in its uniforms (three sets needsUpdate on each light uniform), or code flagging a texture/attribute that is not there (material.map, geometry.attributes.color).",
     fix: "uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.lights, { ... }]), or check that the texture/attribute exists before setting needsUpdate.",
   },
   {
     id: "controls-element",
-    re: /Cannot set propert(?:y|ies) of undefined \(setting 'touchAction'\)|can't access property "touchAction"/,
+    re: /Cannot set propert(?:y|ies) of undefined \(setting 'touchAction'\)|can't access property "touchAction"|undefined is not an object \(evaluating '[^'\n]*\.touchAction =/,
     title: "Controls got something that is not an element",
     cause: "Controls were created with `document` (or another non-element) as their DOM element, so setting element.style.touchAction fails.",
     fix: "new OrbitControls( camera, renderer.domElement ).",
@@ -398,6 +437,14 @@ const PATTERNS: Pattern[] = [
     fix: "Play clips on the model they came from, or rename the tracks to the target's node names (THREE.PropertyBinding.sanitizeNodeName).",
   },
   {
+    id: "binding-missing-part",
+    re: /PropertyBinding: Can not bind to (bones|morphTargetInfluences|material(?:\.(?:materials|map))?)/,
+    title: "An animation track targets a skeleton, morph target or material the node lacks",
+    cause: "The clip was made for another kind of object: it moves bones, morph targets or a material, and the object with that name has none. Often the clip plays on the wrong root, or an export step renamed a node.",
+    fix: "Play the clip on the SkinnedMesh, Mesh or root it was authored for, check that the target node has a skeleton, geometry.morphAttributes or material, or remove/retarget the mismatched track.",
+    detail: (m) => `Track tried to bind to \`${m[1]}\`, which the target node does not have.`,
+  },
+  {
     id: "webgl-unavailable",
     re: /Error creating WebGL context|A WebGL context could not be created/,
     title: "No WebGL context",
@@ -419,6 +466,66 @@ const PATTERNS: Pattern[] = [
     cause: "The code uses an API from an older release.",
     fix: "Run three_fix (pure renames) and three_review; look the new name up with three_api.",
     detail: (m, index) => (m[1] ? where(index, m[1]) : undefined),
+  },
+  {
+    id: "loader-unknown-type",
+    re: /(ObjectLoader|MaterialLoader): Unknown (geometry|material) type "([^"]+)"\. Use \.register(Geometry|Material)\(\)/,
+    title: "A serialized object names a type three does not know",
+    cause: "The JSON given to ObjectLoader or MaterialLoader names a class that is not built into three; addons such as RoundedBoxGeometry, and custom materials or geometries, must be registered before loading.",
+    fix: "Register the class from its addon before parse() or load(): loader.register((parser) => new RoundedBoxGeometry(...)), or ObjectLoader.prototype.registerGeometry(name, Geometry) and MaterialLoader.prototype.registerMaterial(name, Material).",
+    detail: (m) => `The ${m[2]} type \`${m[3] ?? ""}\` is not registered with ${m[1] ?? ""}.`,
+  },
+  {
+    id: "render-target-pixels",
+    re: /(?:THREE\.)?WebGLRenderer\.readRenderTargetPixels(?:Async)?: (renderTarget is not in RGBA or implementation defined format|requested read bounds are out of range)\./,
+    title: "readRenderTargetPixels cannot read the target or the bounds",
+    cause: "The target is not in RGBA (or an implementation format), the array type does not fit its type, or x, y, width and height lie outside the target. GPU picking reads one pixel back and meets both.",
+    fix: "Create the target with format: THREE.RGBAFormat and a type that fits the array (UnsignedByteType with Uint8Array), and keep the read inside the target: renderer.readRenderTargetPixels(target, x, y, width, height, buffer). For picking, read a 1x1 pixel under the pointer inside the canvas bounds.",
+    detail: (m) => `three says: \`${m[1] ?? ""}\`.`,
+  },
+  {
+    id: "buffer-resized",
+    re: /BufferGeometry: Buffer size too small for points data|WebGLAttributes: The size of the buffer attribute's array buffer does not match the original size/,
+    title: "A geometry buffer changed size after upload",
+    cause: "A GPU buffer keeps the size it was first uploaded with; writing more points or giving an attribute a new array of a different length does not resize it.",
+    fix: "Reserve the largest size once and draw fewer vertices with geometry.setDrawRange(0, count), or call geometry.dispose() and create a new geometry (or attribute) with the new size. Resizing the array of an uploaded attribute is not supported.",
+  },
+  {
+    id: "batchedmesh-limits",
+    re: /BatchedMesh: (Maximum item count reached|Maximum geometry count reached|Reserved space request exceeds the maximum buffer size|All geometries must consistently have "index")\./,
+    title: "A BatchedMesh ran past the sizes it was created with",
+    cause: "new BatchedMesh(maxInstanceCount, maxVertexCount, maxIndexCount, material) fixes its capacities up front; adding more instances or geometries than those numbers, requesting more space than the buffer holds, or mixing indexed and non-indexed geometries fails.",
+    fix: "Create the BatchedMesh with larger maxima, count or grow the slots with setInstanceCount(...) and setGeometrySize(...), and make every geometry either indexed or non-indexed (add an index, or call geometry.toNonIndexed()).",
+    detail: (m) => `three says: \`${m[1] ?? ""}\`.`,
+  },
+  {
+    id: "compute-tangents-failed",
+    re: /computeTangents\(\) failed\. Missing required attributes \(index, position, normal or uv\)/,
+    title: "computeTangents() needs an index, positions, normals and uvs",
+    cause: "BufferGeometry.computeTangents() reads all four attributes: a serialized or hand-built geometry has no index or no normals, or the model has no uvs.",
+    fix: "Give the geometry an index with mergeVertices(geometry) from 'three/addons/utils/BufferGeometryUtils.js', call geometry.computeVertexNormals() for normals, and make sure a uv attribute exists (it must come from the model or the geometry that made it; it cannot be made up).",
+  },
+  {
+    id: "pointer-lock-unavailable",
+    re: /PointerLockControls: Unable to use Pointer Lock API/,
+    title: "The browser refused Pointer Lock",
+    cause: "Pointer lock needs a user gesture (a click); it also fails inside an iframe without allow=\"pointer-lock\", or right after the player pressed Escape, when the browser blocks an immediate re-lock.",
+    fix: "Call controls.lock() inside a click handler, add allow=\"pointer-lock\" to the iframe, and wait for a new click after Escape before calling lock() again.",
+  },
+  {
+    id: "transform-attach-not-in-scene",
+    re: /TransformControls: The attached 3D object must be a part of the scene graph/,
+    title: "TransformControls attached to an object outside the scene",
+    cause: "controls.attach(mesh) ran before scene.add(mesh), or the mesh was removed from the scene without controls.detach().",
+    fix: "Call scene.add(mesh) before controls.attach(mesh), and call controls.detach() before you remove or delete the mesh.",
+  },
+  {
+    id: "blending-premultiplied-alpha",
+    re: /(SubtractiveBlending|MultiplyBlending)"?\s+requires\s+"?(?:[\w$]+\.)?premultipliedAlpha = true/,
+    title: "SubtractiveBlending or MultiplyBlending without premultiplied alpha",
+    cause: "Both blend modes only work with premultipliedAlpha: true on the material (or blend mode); three refuses the draw call otherwise.",
+    fix: "Set material.premultipliedAlpha = true (and transparent: true when the object must blend with what is behind it), or use a supported mode such as NormalBlending.",
+    detail: (m) => `\`${m[1] ?? ""}\` needs premultipliedAlpha: true.`,
   },
 ];
 

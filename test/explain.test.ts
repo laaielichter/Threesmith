@@ -43,6 +43,19 @@ describe("explain", () => {
     expect(ids("hello world")).toEqual([]);
     expect(formatExplanations([])).toContain("No known");
   });
+  it("knows the same failures in the words of Firefox and WebKit", () => {
+    const say = (text: string) => explain(text, index).map((e) => `${e.id}${e.detail ? `: ${e.detail}` : ""}`);
+    for (const text of ["The specifier “three” was a bare specifier, but was not remapped to anything. Relative module specifiers must start with “./”, “../” or “/”.", "Module name, 'three/addons/loaders/GLTFLoader.js' does not resolve to a valid URL."]) expect(say(text), text).toEqual(["bare-specifier"]);
+    const orbit = say("The requested module 'three' does not provide an export named 'OrbitControls'");
+    for (const text of ["The requested module 'http://127.0.0.1/three.module.js' doesn't provide an export named: 'OrbitControls'", "Importing binding name 'OrbitControls' is not found."]) expect(say(text), text).toEqual(orbit);
+    expect(say("undefined is not a constructor (evaluating 'new THREE.Geometry()')")).toEqual(say("THREE.Geometry is not a constructor"));
+    for (const text of ["can't access property \"boundingSphere\", geometry is undefined", "undefined is not an object (evaluating 'geometry.boundingSphere')"]) expect(say(text), text).toEqual(["undefined-geometry"]);
+    for (const text of ["can't access property \"rotation\", model is null", "null is not an object (evaluating 'this.model.rotation')"]) expect(say(text), text).toEqual(["used-before-load"]);
+    expect(say("undefined is not an object (evaluating 'mat.needsUpdate = true')")).toEqual(["needs-update-undefined"]);
+    expect(say("THREE.ObjectLoader: Can't parse ./scene.json. JSON Parse error: Unrecognized token '<'")).toEqual(["html-instead-of-model"]);
+    // a property three does not have says nothing about three
+    for (const text of ["can't access property \"length\", list is undefined", "undefined is not an object (evaluating 'list.length')", "undefined is not a constructor (evaluating 'new makeThing()')", "Module name, 'lodash' does not resolve to a valid URL."]) expect(say(text), text).toEqual([]);
+  });
   it("recognises shader, loader, module and R3F messages", () => {
     const one = (msg: string) => explain(msg, index);
     const inc = one("Uncaught Error: THREE.WebGLProgram: Can not resolve #include <encodings_fragment>");
@@ -93,6 +106,27 @@ describe("explain", () => {
     expect(ids("KeyframeTrack: Out of order keys.")).toEqual(["keyframe-track-invalid"]);
     expect(ids('THREE.Sprite: "Raycaster.camera" needs to be set in order to raycast against sprites.')).toEqual(["sprite-raycast-no-camera"]);
     expect(ids('Sprite: "Raycaster.camera" needs to be set in order to raycast against sprites.')).toEqual(["sprite-raycast-no-camera"]);
+    expect(ids("PropertyBinding: Can not bind to bones as node does not have a skeleton.")).toEqual(["binding-missing-part"]);
+    expect(ids("PropertyBinding: Can not bind to morphTargetInfluences because node does not have a geometry.")).toEqual(["binding-missing-part"]);
+    expect(ids("PropertyBinding: Can not bind to morphTargetInfluences because node does not have a geometry.morphAttributes.")).toEqual(["binding-missing-part"]);
+    expect(ids("PropertyBinding: Can not bind to material as node does not have a material.")).toEqual(["binding-missing-part"]);
+    expect(ids("PropertyBinding: Can not bind to material.materials as node.material does not have a materials array.")).toEqual(["binding-missing-part"]);
+    expect(ids("PropertyBinding: Can not bind to material.map as node.material does not have a map.")).toEqual(["binding-missing-part"]);
+  });
+  it("explains a second play() on the same Audio object", () => {
+    const [warning] = explain("Audio: Audio is already playing.", index);
+    expect(warning?.id).toBe("audio-already-playing");
+    expect(warning?.fix).toContain("sound.isPlaying");
+    expect(ids("THREE.Audio: Audio is already playing.")).toEqual(["audio-already-playing"]);
+  });
+  it("explains how to control playback at the audio source", () => {
+    const [warning] = explain("Audio: this Audio has no playback control.", index);
+    expect(warning?.id).toBe("audio-no-playback-control");
+    expect(warning?.fix).toContain("element.play()");
+    expect(ids("THREE.Audio: this Audio has no playback control.")).toEqual(["audio-no-playback-control"]);
+  });
+  it("leaves unrelated audio messages unexplained", () => {
+    expect(formatExplanations(explain("Audio: Could not decode the file.", index))).toContain("No known three.js cause");
   });
   it("matches the real browser and runtime texts, as captured from Chromium, V8 and three r187", () => {
     // Captured in headless Chromium (SwiftShader WebGL) and Node 22.
@@ -131,6 +165,9 @@ describe("explain", () => {
       ["THREE.TSL: 'dFdx' is not supported in the vertex stage.", "tsl-wrong-stage"],
       ["THREE.TSL: `texture( value )` function expects a valid instance of THREE.Texture().", "tsl-texture-not-texture"],
       ['THREE.TSL: Vertex attribute "normal" not found on geometry.', "tsl-no-normal"],
+      ['THREE.TSL: "Fn()" was declared but not invoked. Try calling it like "Fn()( ...params )".', "tsl-fn-not-invoked"],
+      ['THREE.TSL: ".toVar()" can not be used with void type.', "tsl-tovar-void"],
+      ['THREE.Renderer: ".compute()" expects a "ComputeNode".', "tsl-compute-not-node"],
       ["THREE.Material: parameter 'map' has value of undefined.", "undefined-parameter"],
       ["THREE.Texture.setValues(): parameter 'image' has value of undefined.", "undefined-parameter"],
       ["THREE.WebGLRenderer: EXT_color_buffer_float extension not supported.", "extension-unsupported"],
@@ -179,4 +216,65 @@ ERROR: 0:120: 'assign' : cannot convert from 'const mediump float' to 'out highp
     expect(locateCode(dir, "gl_FragColor = vec4(colr, 1.0);")).toBe("src/shader.js:3");
     expect(locateCode(dir, "x")).toBeUndefined();
   });
+  it("explains unknown ObjectLoader and MaterialLoader types", () => {
+    const geo = explain('ObjectLoader: Unknown geometry type "RoundedBoxGeometry". Use .registerGeometry() before starting the deserialization process.', index);
+    expect(geo.map((e) => e.id)).toEqual(["loader-unknown-type"]);
+    expect(geo[0]?.detail).toContain("RoundedBoxGeometry");
+    expect(ids('MaterialLoader: Unknown material type "CustomMaterial". Use .registerMaterial() before starting the deserialization process.')).toEqual(["loader-unknown-type"]);
+    expect(ids("hello world")).toEqual([]);
+  });
+
+  it("explains readRenderTargetPixels errors", () => {
+    const fmt = explain("WebGLRenderer.readRenderTargetPixels: renderTarget is not in RGBA or implementation defined format.", index);
+    expect(fmt.map((e) => e.id)).toEqual(["render-target-pixels"]);
+    expect(fmt[0]?.fix).toContain("RGBAFormat");
+    expect(ids("THREE.WebGLRenderer.readRenderTargetPixelsAsync: renderTarget is not in RGBA or implementation defined format.")).toEqual(["render-target-pixels"]);
+    expect(ids("THREE.WebGLRenderer.readRenderTargetPixelsAsync: requested read bounds are out of range.")).toEqual(["render-target-pixels"]);
+    expect(ids("hello world")).toEqual([]);
+  });
+
+  it("explains geometry buffer size errors", () => {
+    expect(ids("BufferGeometry: Buffer size too small for points data. Use .dispose() and create a new geometry.")).toEqual(["buffer-resized"]);
+    expect(ids("THREE.WebGLAttributes: The size of the buffer attribute's array buffer does not match the original size. Resizing buffer attributes is not supported.")).toEqual(["buffer-resized"]);
+    expect(ids("hello world")).toEqual([]);
+  });
+
+  it("explains BatchedMesh limit errors", () => {
+    for (const msg of [
+      "THREE.BatchedMesh: Maximum item count reached.",
+      "THREE.BatchedMesh: Maximum geometry count reached.",
+      "THREE.BatchedMesh: Reserved space request exceeds the maximum buffer size.",
+      'THREE.BatchedMesh: All geometries must consistently have "index".',
+    ]) expect(ids(msg), msg).toEqual(["batchedmesh-limits"]);
+    expect(explain("BatchedMesh: Maximum item count reached.", index)[0]?.fix).toContain("setInstanceCount");
+    expect(ids("hello world")).toEqual([]);
+  });
+
+  it("explains computeTangents() missing attributes", () => {
+    expect(ids("BufferGeometry: .computeTangents() failed. Missing required attributes (index, position, normal or uv)")).toEqual(["compute-tangents-failed"]);
+    expect(ids("hello world")).toEqual([]);
+  });
+
+  it("explains PointerLockControls refusal", () => {
+    expect(ids("THREE.PointerLockControls: Unable to use Pointer Lock API")).toEqual(["pointer-lock-unavailable"]);
+    expect(ids("PointerLockControls: Unable to use Pointer Lock API")).toEqual(["pointer-lock-unavailable"]);
+    expect(ids("hello world")).toEqual([]);
+  });
+
+  it("explains TransformControls object outside the scene", () => {
+    expect(ids("TransformControls: The attached 3D object must be a part of the scene graph.")).toEqual(["transform-attach-not-in-scene"]);
+    expect(ids("THREE.TransformControls: The attached 3D object must be a part of the scene graph.")).toEqual(["transform-attach-not-in-scene"]);
+    expect(ids("hello world")).toEqual([]);
+  });
+
+  it("explains SubtractiveBlending and MultiplyBlending errors", () => {
+    expect(ids("WebGLState: SubtractiveBlending requires material.premultipliedAlpha = true")).toEqual(["blending-premultiplied-alpha"]);
+    expect(ids("WebGLState: MultiplyBlending requires material.premultipliedAlpha = true")).toEqual(["blending-premultiplied-alpha"]);
+    expect(ids('WebGPURenderer: "SubtractiveBlending" requires "material.premultipliedAlpha = true".')).toEqual(["blending-premultiplied-alpha"]);
+    const wgpu = explain('WebGPURenderer: "MultiplyBlending" requires "blendMode.premultipliedAlpha = true".', index);
+    expect(wgpu[0]?.id).toBe("blending-premultiplied-alpha");
+    expect(wgpu[0]?.detail).toContain("MultiplyBlending");
+    expect(ids("hello world")).toEqual([]);
+  });
+
 });

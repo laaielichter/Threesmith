@@ -1,0 +1,262 @@
+{
+ "version": 1,
+ "name": "telescope",
+ "archetype": "prop.telescope",
+ "description": "An astronomical telescope on a tripod facing +Z: three splayed wooden legs joined under a metal head, a mount with two upright arms holding the tube on an axle, and a tube that tilts about the x axis at its centre (the Tube node origin), with an objective lens at the front (+Z) and a brass eyepiece at the back.",
+ "params": [
+  {
+   "name": "length",
+   "type": "number",
+   "default": 0.9,
+   "min": 0.5,
+   "max": 1.5,
+   "description": "Length of the optical tube in metres."
+  },
+  {
+   "name": "tilt",
+   "type": "number",
+   "default": 25,
+   "min": 0,
+   "max": 60,
+   "description": "Aim of the tube in degrees above horizontal: 0 is level, 60 looks high at the sky."
+  }
+ ],
+ "materials": {
+  "tube_paint": {
+   "color": [
+    0.18,
+    0.28,
+    0.42
+   ],
+   "metallic": 0.4,
+   "roughness": 0.4
+  },
+  "tripod_wood": {
+   "color": [
+    0.35,
+    0.24,
+    0.15
+   ],
+   "metallic": 0,
+   "roughness": 0.55
+  },
+  "mount_metal": {
+   "color": [
+    0.3,
+    0.32,
+    0.35
+   ],
+   "metallic": 0.8,
+   "roughness": 0.35
+  },
+  "lens_glass": {
+   "color": [
+    0.55,
+    0.78,
+    0.9,
+    0.32
+   ],
+   "metallic": 0.1,
+   "roughness": 0.06,
+   "alpha": "BLEND"
+  },
+  "brass": {
+   "color": [
+    0.72,
+    0.55,
+    0.25
+   ],
+   "metallic": 0.8,
+   "roughness": 0.3
+  }
+ },
+ "nodes": [
+  {
+   "name": "Telescope",
+   "vars": {
+    "L": "$length",
+    "H": 0.95,
+    "Rf": 0.34,
+    "My": "0.95 + 0.13"
+   },
+   "children": [
+    {
+     "name": "Tripod",
+     "children": [
+      {
+       "name": "Leg_{i}",
+       "shape": "tube",
+       "radius": 0.022,
+       "segments": 10,
+       "material": "tripod_wood",
+       "repeat": {
+        "count": 3,
+        "around": "y"
+       },
+       "path": [
+        [
+         0,
+         "$H",
+         0
+        ],
+        [
+         "$Rf",
+         0.012,
+         0
+        ]
+       ]
+      },
+      {
+       "name": "Head",
+       "shape": "cylinder",
+       "radius": 0.055,
+       "height": 0.07,
+       "segments": 16,
+       "material": "mount_metal",
+       "at": [
+        0,
+        "$H + 0.015",
+        0
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Mount",
+     "material": "mount_metal",
+     "children": [
+      {
+       "name": "Arm_L",
+       "shape": "box",
+       "size": [
+        0.02,
+        0.12,
+        0.08
+       ],
+       "bevel": 0.003,
+       "at": [
+        0.1,
+        "$H + 0.1",
+        0
+       ]
+      },
+      {
+       "name": "Arm_R",
+       "shape": "box",
+       "size": [
+        0.02,
+        0.12,
+        0.08
+       ],
+       "bevel": 0.003,
+       "at": [
+        -0.1,
+        "$H + 0.1",
+        0
+       ]
+      },
+      {
+       "name": "Axle",
+       "shape": "cylinder",
+       "radius": 0.012,
+       "height": 0.24,
+       "axis": "x",
+       "segments": 12,
+       "at": [
+        0,
+        "$My",
+        0
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Tube",
+     "material": "tube_paint",
+     "at": [
+      0,
+      "$My",
+      0
+     ],
+     "rotate": [
+      "-$tilt",
+      0,
+      0
+     ],
+     "children": [
+      {
+       "name": "Barrel",
+       "shape": "cylinder",
+       "radius": 0.085,
+       "height": "$L",
+       "axis": "z",
+       "segments": 24,
+       "bevel": 0.006,
+       "at": [
+        0,
+        0,
+        0
+       ]
+      },
+      {
+       "name": "DewShield",
+       "shape": "cylinder",
+       "radius": 0.098,
+       "height": 0.16,
+       "axis": "z",
+       "segments": 24,
+       "bevel": 0.003,
+       "at": [
+        0,
+        0,
+        "$L / 2 - 0.02"
+       ]
+      },
+      {
+       "name": "Lens",
+       "shape": "cylinder",
+       "radius": 0.082,
+       "height": 0.012,
+       "axis": "z",
+       "segments": 24,
+       "at": [
+        0,
+        0,
+        "$L / 2 + 0.02"
+       ],
+       "material": "lens_glass"
+      },
+      {
+       "name": "Focuser",
+       "shape": "cylinder",
+       "radius": 0.05,
+       "height": 0.05,
+       "axis": "z",
+       "segments": 16,
+       "at": [
+        0,
+        0,
+        "-$L / 2 + 0.01"
+       ],
+       "material": "mount_metal"
+      },
+      {
+       "name": "Eyepiece",
+       "shape": "cylinder",
+       "radius": 0.036,
+       "height": 0.1,
+       "axis": "z",
+       "segments": 16,
+       "at": [
+        0,
+        0,
+        "-$L / 2 - 0.01"
+       ],
+       "material": "brass"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
