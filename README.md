@@ -204,7 +204,7 @@ the doctor, fix in its order) and `threesmith-<skill>` for each skill (`debug`, 
 - **Tool sets.** `--tools core` loads 18 tools; add `run`, `live`, `build`, `model` when you need them, or name single
   tools. A tool list the client pays for in every turn stays small. The server instructions only ever name tools
   that are loaded.
-- **Lean mode.** `--lean` offers two tools instead of 48: `three` runs any tool by name
+- **Lean mode.** `--lean` offers two tools instead of 49: `three` runs any tool by name
   (`{"tool": "review", "args": {"only_new": true}}`) and `three_help` gives a tool's parameters when they are needed.
   Same tools, same results, same read-only refusals; the tool list drops from about 26,900 to about 3,000 tokens
   (estimated at 4 characters per token; `threesmith mcp --stats` prints the numbers for your options).
@@ -219,7 +219,7 @@ the doctor, fix in its order) and `threesmith-<skill>` for each skill (`debug`, 
   with `three_lesson_add` come back under the same error. `three_dream` looks back at past sessions and proposes
   project hints and lesson changes, each with its evidence. Only hashes, counters and scrubbed text, on this machine.
 
-## The 48 tools
+## The 49 tools
 
 **core** · read files, answer, fix
 
@@ -253,7 +253,7 @@ the doctor, fix in its order) and `threesmith-<skill>` for each skill (`debug`, 
 | `three_look` | The frame as numbers per object: share, place, cut, hidden by what, too dark; claims, an annotated screenshot, and `overdraw` (layers per pixel) |
 | `three_layout` | Is the world built right: what floats, is sunk, cuts through another object, z-fights or is far off its real size, each with the move that fixes it; layout claims (`Crate on Table`, `Robot faces camera`, `Tree height 4..12`) from a spec file for CI |
 | `three_capture` | Frames 1/fps apart on a virtual clock: a contact sheet, still scenes and pops, an `.mp4` with ffmpeg |
-| `three_play` | Steps (click, press, drag, touch, gamepad, frames, until), watched values and claims judged frame by frame, raycasts timed; `seed` makes runs repeatable, `sweep` finds what depends on the frame rate |
+| `three_play` | Steps (click, press, drag, touch, gamepad, an emulated XR headset, frames, until), watched values and claims judged frame by frame, raycasts timed; `seed` makes runs repeatable, `sweep` finds what depends on the frame rate |
 | `three_feel` | One input measured against the same run without it: ms until something is seen, share of the picture, when it is over, shake, flash, sound; claims |
 | `three_reference` | The page against a picture it should look like: a score, what differs in light, colour, framing and detail with the fix, a sheet of both |
 | `three_scenario` | Keep a passing play run as a regression test; `ci` runs them and writes JUnit |
@@ -276,6 +276,7 @@ the doctor, fix in its order) and `threesmith-<skill>` for each skill (`debug`, 
 | Tool | What it does |
 | --- | --- |
 | `three_assets` | Every asset path resolved like the dev server and the host: missing files, wrong capitals, decoders, huge textures |
+| `three_asset_search` | Free CC0 textures, HDRs and models at Poly Haven and ambientCG: licence, size and address, then saved in the project with the material slot of each map, undoable |
 | `three_decoders` | Draco, KTX2 and meshopt wired with the decoder files of the installed three, undoable |
 | `three_gltf` | Khronos validation, and gltf-transform optimisation with before-and-after numbers, textures resized and re-encoded as WebP or KTX2 (optional packages) |
 | `three_build` | Run the build, check the output (copies of three, bytes per three import, assets, sub-path URLs) and open the built page |
@@ -379,6 +380,9 @@ CI: `threesmith ci --check dist --compare previous --impact origin/main --junit 
   `functions` (MIT) for `optimize`, with `draco3dgltf` (Google Draco, Apache-2.0) for Draco and `meshoptimizer` (MIT)
   for meshopt and simplification. Threesmith does not bundle them; their licences apply when you install them.
   `optimize` also resizes textures (`texture_max`, `texture_pot`) and re-encodes them as WebP in headless Chromium or as KTX2 with a `toktx`/`basisu` binary on PATH, with the file bytes and estimated GPU memory per texture.
+
+- **Optional package for `xr` steps**: `iwer` (Meta's Immersive Web Emulation Runtime, MIT), the emulated headset, loaded
+  only when a run has such a step.
 
 ## FAQ
 

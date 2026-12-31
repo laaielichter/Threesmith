@@ -331,6 +331,7 @@ async function runSteps(page: Page, steps: Step[]): Promise<string[]> {
       await page.mouse.up();
     } else if (step.type === "wheel") await page.mouse.wheel(0, step.deltaY);
     else if (step.type === "wait-for") await page.waitForSelector(step.selector, { timeout: step.timeout ?? 5000 });
+    else if (step.type === "xr") throw new Error("the emulated headset has to be there before the page loads, so xr steps work in three_play and three_check, not in a page that is open already");
     done.push(`${i + 1}. ${step.type}`);
     await page.waitForTimeout(50);
   }

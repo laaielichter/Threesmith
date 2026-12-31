@@ -31,7 +31,8 @@ import { VERSION } from "./version.js";
 import { formatTriage, triage } from "./doctor/triage.js";
 import { formatProjectMap, projectRootOf, scanProject } from "./scan/scan.js";
 import { checkAssets, formatAssets } from "./scan/assets.js";
-import { decoderWrites, decodersBroken, formatDecoders, planDecoders } from "./decoders/decoders.js";
+import { ASSET_KINDS, ASSET_SOURCES, assetFolder, downloadAsset, formatAssetSearch, formatFreeAsset, freeAsset, searchFreeAssets, type AssetKind, type AssetSource } from "./assets/library.js";
+import { decoderWrites, decodersBroken, formatDecoders, planDecoders, servedFolder } from "./decoders/decoders.js";
 import { formatOptimize, formatValidation, optimizeGltf, validateGltf } from "./gltf/gltf.js";
 import { collect } from "./review/source.js";
 import { RULES, suggestRule, unknownRuleMessage } from "./review/rules.js";
@@ -87,7 +88,7 @@ import {
 import { formatCompact } from "./review/compact.js";
 import { formatDelta, reviewDelta } from "./review/delta.js";
 import { createWatchRunner, watchFiles } from "./review/watch.js";
-import { join, relative, resolve } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { statSync } from "node:fs";
 import { basename } from "node:path";
 import { formatRender, renderModel, RENDER_LIMITS } from "./model/render.js";
@@ -204,7 +205,9 @@ function parseRuleList(raw: string, flag: string): string[] {
 export function buildProgram(): Command {
   const program = new Command("threesmith")
     .description("Makes coding agents better at three.js: version-pinned API lookup, scored review, headless check.")
-    .version(VERSION);
+    .version(VERSION)
+    // so that `assets search` has a --limit and --json of its own beside those of `assets`
+    .enablePositionalOptions();
 
   program
     .command("api")
@@ -351,7 +354,7 @@ export function buildProgram(): Command {
     .option("--webgpu", "also enable WebGPU flags (best effort)")
     .option("--browser <name>", `open the page in ${BROWSERS.join(", ")} (WebKit is the engine of Safari)`, "chromium")
     .option("--inspect", "also read the live scene graph and say why objects are not visible (done anyway when the frame is blank)")
-    .option("--steps <json|file>", 'steps before the screenshot, e.g. \'[{"type":"click","selector":"#start"},{"type":"drag","from":[100,100],"to":[300,120]}]\' (types: wait, click, press, drag, wheel, wait-for)')
+    .option("--steps <json|file>", 'steps before the screenshot, e.g. \'[{"type":"click","selector":"#start"},{"type":"drag","from":[100,100],"to":[300,120]}]\' (types: wait, click, press, drag, wheel, wait-for, xr)')
     .option("--ignore <text...>", "console messages containing this text are ignored")
     .option("--seed <n>", "deterministic clock: seed Math.random and pause time, so waits become fixed frames and every run draws the same pixels")
     .option("--fixed-dt <ms>", "deterministic clock: ms per frame (default 16.67)")
@@ -1192,9 +1195,10 @@ export function buildProgram(): Command {
       out(o.json ? JSON.stringify(m, null, 2) : formatProjectMap(m, o.full ? "full" : "brief"));
     });
 
-  program
+  const assets = program
     .command("assets")
-    .description("Check every asset path in the code: missing files, wrong capitals, decoder folders, glTF decoders the code never sets up, huge textures, unused files")
+    .description("Check every asset path in the code: missing files, wrong capitals, decoder folders, glTF decoders the code never sets up, huge textures, unused files (search and get find free ones)")
+    .enablePositionalOptions()
     .argument("[path]", "project directory", ".")
     .option("--limit <n>", "max problems shown", "50")
     .option("--json", "JSON output")
@@ -1205,6 +1209,43 @@ export function buildProgram(): Command {
       const r = checkAssets(root, collect(root).files);
       out(o.json ? JSON.stringify(r, null, 2) : formatAssets(r, { limit }));
       if (r.problems.some((p) => p.severity === "error")) process.exitCode = 1;
+    });
+
+  assets
+    .command("search")
+    .description("Search free CC0 textures, HDRs and models at Poly Haven and ambientCG: size, licence, page and download address")
+    .argument("<words...>", 'what to search for, in English ("wood floor")')
+    .option("--type <kind>", `only ${ASSET_KINDS.join(", ")}`)
+    .option("--source <name>", `only ${ASSET_SOURCES.join(" or ")}`)
+    .option("--res <size>", "resolution the sizes and addresses are for", "1k")
+    .option("--limit <n>", "max results per source", "5")
+    .option("--json", "JSON output, with every file")
+    .action(async (words: string[], o: { type?: string; source?: string; res: string; limit: string; json?: boolean }) => {
+      if (o.type && !ASSET_KINDS.includes(o.type as AssetKind)) throw new Error(`--type must be ${ASSET_KINDS.join(", ")} (got "${o.type}")`);
+      if (o.source && !ASSET_SOURCES.includes(o.source as AssetSource)) throw new Error(`--source must be ${ASSET_SOURCES.join(" or ")} (got "${o.source}")`);
+      const r = await searchFreeAssets(words.join(" "), { resolution: o.res, limit: Math.min(20, positiveInt("--limit", o.limit)), ...(o.type ? { kind: o.type as AssetKind } : {}), ...(o.source ? { source: o.source as AssetSource } : {}) });
+      out(o.json ? JSON.stringify(r, null, 2) : formatAssetSearch(r));
+      if (!r.results.length) process.exitCode = 1;
+    });
+
+  assets
+    .command("get")
+    .description("The files of one free asset, saved in the project as one undoable step with --write")
+    .argument("<id>", "from assets search, such as polyhaven:wood_floor")
+    .option("-p, --path <dir>", "project directory", ".")
+    .option("--res <size>", "resolution: 1k, 2k, 4k (default 1k)")
+    .option("-o, --out <dir>", "folder to save in (default: textures/<name>, hdri or models/<name> in the served folder)")
+    .option("--write", "download and save the files")
+    .option("--json", "JSON output")
+    .action(async (id: string, o: { path: string; res?: string; out?: string; write?: boolean; json?: boolean }) => {
+      existingPath(o.path);
+      const root = projectRootOf(o.path);
+      const asset = await freeAsset(id, o.res);
+      const dir = o.out ? relative(root, resolve(o.out)).split(sep).join("/") || "." : assetFolder(asset, servedFolder(root));
+      const files = o.write ? await downloadAsset(asset) : [];
+      const journal = files.length ? writeFiles(root, "assets get", `${asset.id} ${asset.resolution}`, files.map((f) => ({ file: `${dir}/${f.name}`, data: f.data }))) : 0;
+      if (o.json) out(JSON.stringify({ ...asset, dir, written: files.map((f) => `${dir}/${f.name}`), ...(journal ? { journal } : {}) }, null, 2));
+      else out(formatFreeAsset(asset, dir, journal ? { files, journal } : undefined));
     });
 
   program

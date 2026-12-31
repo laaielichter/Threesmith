@@ -3,12 +3,13 @@ import { levenshtein } from "../api/lookup.js";
 import type { Step } from "./check.js";
 import { advance, framesFor, settle, virtualDt } from "./clock.js";
 import { connectGamepad, gamepadMs, gamepadState, gestureMs, runGesture, setGamepad, type GamepadStep, type TouchStep } from "./input.js";
+import { checkXrStep, runXrStep, xrLabel } from "./xr.js";
 
 /**
  * Steps for play, perf, leaks and scenarios: check's steps plus
  * `frames` (wait n animation frames), `hold` (keep a key down for ms), `eval` (run code in the page, with
  * scene/renderer/camera/$/$$ in scope), `until` (wait until an expression is true), and the thumbs of input.ts:
- * `tap`, `swipe`, `pinch` and `gamepad`.
+ * `tap`, `swipe`, `pinch` and `gamepad`. `xr` (xr.ts) is one of check's steps.
  */
 /** What RUN_INIT puts on window.__threesmith, as far as the steps use it. */
 interface PageRuntime {
@@ -39,6 +40,7 @@ const FIELDS: Record<string, [string, "number" | "string" | "point" | "number?"]
   swipe: [["from", "point"], ["to", "point"], ["ms", "number?"]],
   pinch: [["x", "number"], ["y", "number"], ["from", "number"], ["to", "number"], ["ms", "number?"]],
   gamepad: [["ms", "number?"]],
+  xr: [["action", "string"]],
   eval: [["js", "string"]],
   until: [["js", "string"]],
 };
@@ -61,11 +63,12 @@ export function parsePlaySteps(input: string | unknown): PlayStep[] {
     if ((o["type"] === "click" || o["type"] === "tap") && typeof o["selector"] !== "string" && !(typeof o["x"] === "number" && typeof o["y"] === "number")) {
       throw new Error(`step ${i + 1} (${o["type"]}): give a "selector" or "x" and "y"`);
     }
-    if (o["type"] === "gamepad") {
+    if (o["type"] === "gamepad" || o["type"] === "xr") {
       try {
-        gamepadState(o as GamepadStep);
+        if (o["type"] === "xr") checkXrStep(o);
+        else gamepadState(o as GamepadStep);
       } catch (e) {
-        throw new Error(`step ${i + 1} (gamepad): ${(e as Error).message}`);
+        throw new Error(`step ${i + 1} (${o["type"]}): ${(e as Error).message}`);
       }
     }
   });
@@ -89,6 +92,7 @@ export function stepLabel(s: PlayStep): string {
     case "swipe": return `swipe ${s.from.join(",")} -> ${s.to.join(",")} ${gestureMs(s)}ms`;
     case "pinch": return `pinch ${s.x},${s.y} ${s.from} -> ${s.to} ${gestureMs(s)}ms`;
     case "gamepad": return ["gamepad", s.buttons?.join("+"), s.left && `left ${s.left.join(",")}`, s.right && `right ${s.right.join(",")}`, `${gamepadMs(s)}ms`].filter(Boolean).join(" ");
+    case "xr": return xrLabel(s);
     case "eval": return `eval ${short(s.js)}`;
     case "until": return `until ${short(s.js)}`;
   }
@@ -211,6 +215,9 @@ export async function runStep(page: Page, step: PlayStep): Promise<unknown> {
       } finally {
         await setGamepad(page);
       }
+      return undefined;
+    case "xr":
+      await runXrStep(page, step);
       return undefined;
     case "eval": {
       // The code goes to the page as an argument, never pasted into a script: __threesmith.call compiles it there.

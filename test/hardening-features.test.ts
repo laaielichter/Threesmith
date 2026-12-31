@@ -83,6 +83,7 @@ describe("strict MCP arguments know the new options", () => {
       ["three_play", { target: missing }, /path not found/],
       ["three_model_view", { file: "barrel.glb", render: true, views: 4, size: 128, elevation: 10 }, /Threesmith model render: |model render failed: /],
       ["three_gltf", { op: "optimize", file: "barrel.glb", textures: "keep", texture_max: 256, texture_pot: true, texture_quality: 0.8, texture_fallback: true }, /optimi|install/i],
+      ["three_asset_search", { id: "wood_floor", type: "texture", source: "polyhaven", resolution: "2k", limit: 3, out: "textures", write: true }, /an asset id looks like/],
       ["three_build", { build: false, check: false }, /./],
       ["three_model_spec", { kind: "car", spec: true, page: 1 }, /page 1 of/],
       ["three_model_inspect", { file: "barrel.glb" }, /barrel/],
@@ -106,6 +107,7 @@ describe("strict MCP arguments know the new options", () => {
       ["three_gltf", { op: "optimize", file: "barrel.glb", texture: "webp" }, "textures"],
       ["three_gltf", { op: "optimize", file: "barrel.glb", textureMax: 256 }, "texture_max"],
       ["three_gltf", { op: "optimize", file: "barrel.glb", texture_fallbak: true }, "texture_fallback"],
+      ["three_asset_search", { query: "wood", sorce: "polyhaven" }, "source"],
       ["three_model_spec", { kind: "car", spec: true, pages: 2 }, "page"],
     ];
     for (const [name, args, right] of wrong) {
@@ -119,6 +121,7 @@ describe("strict MCP arguments know the new options", () => {
       ["three_model_view", { file: "barrel.glb", render: true, views: 99 }],
       ["three_gltf", { op: "optimize", file: "barrel.glb", textures: "avif" }],
       ["three_look", { target: missing, overdraw: 0 }],
+      ["three_asset_search", { query: "wood", limit: 21 }],
       ["three_check", { target: missing, browser: "safari" }],
     ] as const) {
       expect(isError(await c.callTool({ name, arguments: args })), `${name} ${JSON.stringify(args)}`).toBe(true);

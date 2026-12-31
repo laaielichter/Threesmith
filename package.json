@@ -1,6 +1,6 @@
 {
   "name": "threesmith",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "mcpName": "io.github.laaielichter/threesmith",
   "description": "MCP server and CLI that makes coding agents better at three.js: the API of your installed three version, a scored review pinned to it (166 rules incl. shaders and R3F), upgrade plans per release and the page compared on two three releases, asset and decoder checks, the page run headless with the live scene read back, play with claims, perf, device and leak checks, build checks, and 3D models built without Blender.",
   "license": "MIT",
@@ -87,7 +87,8 @@
     "@gltf-transform/extensions": ">=4",
     "@gltf-transform/functions": ">=4",
     "draco3dgltf": ">=1.5",
-    "meshoptimizer": ">=0.20"
+    "meshoptimizer": ">=0.20",
+    "iwer": ">=2.10"
   },
   "peerDependenciesMeta": {
     "playwright-core": {
@@ -110,6 +111,9 @@
     },
     "meshoptimizer": {
       "optional": true
+    },
+    "iwer": {
+      "optional": true
     }
   },
   "devDependencies": {
@@ -119,6 +123,7 @@
     "@types/node": "^22.20.8",
     "draco3dgltf": "^1.5.9",
     "gltf-validator": "^2.0.0-dev.3.10",
+    "iwer": "^2.10.0",
     "meshoptimizer": "^1.3.0",
     "playwright-core": "^1.66.1",
     "rolldown": "1.5.1",

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.0
+
+Also made by @Nitjsefnie. Thank you!
+
+- **Find free textures, HDRs and models:** `threesmith assets search "wood floor"` and the new tool `three_asset_search` look at Poly Haven and ambientCG, all CC0 and without a key. `assets get <id> --write` saves the files in your project, checked and undoable, and says which material property each map belongs in. Threesmith asks those two sites only when you search. Thanks to @Nitjsefnie! (#264, #371)
+- **Test WebXR pages without a headset:** the step `xr` in `play`, `check` and scenarios puts on an emulated headset, presses the page's own VR button, and moves and presses both controllers. It needs the free, optional package `iwer`. Thanks to @Nitjsefnie! (#261, #373)
+
 ## 0.12.0
 
 This version was built by @Nitjsefnie too. Thank you!

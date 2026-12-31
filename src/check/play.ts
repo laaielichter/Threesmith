@@ -245,10 +245,10 @@ interface PageState {
 
 /**
  * Opens a page with the play runtime (INIT, inspect hook, __threesmith) installed. Shared by play, perf and leaks.
- * `steps` are all steps the run will take: a page asks for a touch screen or a gamepad while it loads.
+ * `steps` are all steps the run will take: a page asks for a touch screen, a gamepad or a headset while it loads.
  */
 export async function openRunPage(opts: PageOptions & { steps?: PlayStep[] }): Promise<OpenedPage> {
-  const needs = inputNeeds(opts.steps ?? []);
+  const needs = await inputNeeds(opts.steps ?? []);
   return openPage({ ...opts, ...(needs.touch ? { device: { ...opts.device, hasTouch: true } } : {}), init: [INIT, INSPECT_INIT, RUN_INIT, ...needs.init] });
 }
 

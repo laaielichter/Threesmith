@@ -43,6 +43,10 @@ node dist/cli.js --help
   translate becomes a TODO comment and a placeholder), `appearance.ts` the measured "will look different" notes, `write.ts` the exact rewrites (`rewrite` in the data, applied
   after the `three_fix` renames; pure, the caller writes through the journal), `format.ts` prints it. Every
   fixture in `test/fixtures/migrate/` has its expected plan in `test/migrate.test.ts`.
+- `src/assets/`: `three_asset_search` (`threesmith assets search` and `get`). `library.ts` asks Poly Haven and ambientCG,
+  picks the files a page needs and says which material property each map belongs in; `unzip.ts` reads the zip files of
+  ambientCG on Node's zlib. Pure but for the network and the kept list: the caller writes through the journal. The
+  tests answer `fetch` from saved answers of both APIs.
 - `src/decoders/decoders.ts`: `three_decoders`. Which models need Draco, KTX2 or meshopt, how the code points each
   loader at its files, the served files hashed against the installed three's `examples/jsm/libs`, and the plan: the
   copies and the code patch (pure; the caller writes through the journal). `test/gltf-helpers.ts` makes the
@@ -52,7 +56,7 @@ node dist/cli.js --help
   caller writes the output through the journal. gltf-transform's logger is silenced (the MCP server owns stdout).
 - `src/project/journal.ts`: every write Threesmith makes to a project goes through `writeFiles`/`JournalWriter`
   (undo, protected paths from `protect.ts`). Never `writeFileSync` into a project from a tool.
-- `src/check/`: besides `check.ts`: `page.ts` opens a page, `steps.ts` runs steps, `clock.ts` the deterministic clock (`seed`, `fixed_dt`), `runtime.ts` is the in-page code
+- `src/check/`: besides `check.ts`: `page.ts` opens a page, `steps.ts` runs steps (`input.ts` fingers and gamepad, `xr.ts` the emulated headset; `inputNeeds` says what a page gets before it loads), `clock.ts` the deterministic clock (`seed`, `fixed_dt`), `runtime.ts` is the in-page code
   (`window.__threesmith`, frame recorder, dispose tracker), `play.ts`, `scenario.ts`, `perf.ts`, `device.ts` (`three_device`: profiles, the clamped WebGL limits and texture upload record in the page), `leaks.ts`, `build.ts`.
 - `src/check/layout.ts` is `three_layout` (`threesmith layout`): `layout-eval.ts` is the in-page half (world-space triangles, vertical rays, triangle crossings, coplanar overlaps; facts only), `layout.ts` turns facts into findings with fixes, judges the claim language (token based, no regex over the claim) and reads the JSON spec. Objects are grouped by `unitsJs` from `look.ts`, so `look` and `layout` name the same objects. A new check or claim needs a case on facts in `test/layout.test.ts`; `examples/layout-mistakes` must keep every finding and `-fixed` none.
 - `src/check/feel.ts` (`three_feel`: two runs on the deterministic clock, with and without the input), `sweep.ts` (`three_play` with `sweep`) and `reference.ts` (`three_reference`: OKLab statistics and palettes against a picture). Each splits measuring from judging, so verdicts are tested on facts; `examples/game-mistakes` must keep its findings and `-fixed` none (`test/examples.test.ts` for the review, `docs/games.md` for the numbers).

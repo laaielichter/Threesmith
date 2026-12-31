@@ -1,6 +1,7 @@
 import type { CDPSession, Page } from "playwright-core";
 import { levenshtein } from "../api/lookup.js";
 import { advance, framesFor, virtualDt } from "./clock.js";
+import { xrInit } from "./xr.js";
 
 /**
  * Fingers and a gamepad for the steps. Fingers go through the browser's own touch input (CDP), so the page gets real
@@ -133,10 +134,10 @@ export const connectGamepad = (page: Page): Promise<boolean> => page.evaluate(()
 export const setGamepad = (page: Page, s?: GamepadStep): Promise<void> =>
   page.evaluate((state) => (globalThis as unknown as PagePad).__tsPad.set(state), s ? gamepadState(s) : { buttons: [], axes: [0, 0, 0, 0] });
 
-/** What a page needs before it loads, so that these steps work: a touch screen, a gamepad, or neither. */
-export function inputNeeds(steps: readonly { type: string }[]): { touch: boolean; init: string[] } {
+/** What a page needs before it loads, so that these steps work: a touch screen, a gamepad, a headset, or none of them. */
+export async function inputNeeds(steps: readonly { type: string }[]): Promise<{ touch: boolean; init: string[] }> {
   return {
     touch: steps.some((s) => s.type === "tap" || s.type === "swipe" || s.type === "pinch"),
-    init: steps.some((s) => s.type === "gamepad") ? [GAMEPAD_INIT] : [],
+    init: [...(steps.some((s) => s.type === "gamepad") ? [GAMEPAD_INIT] : []), ...(steps.some((s) => s.type === "xr") ? await xrInit() : [])],
   };
 }

@@ -6,7 +6,9 @@ import type { Explanation } from "../explain/explain.js";
 import { PageStuckError, openPage } from "./page.js";
 import type { BrowserName } from "./browser.js";
 import { assertFileName, assertNoLinks, insideDir } from "../project/names.js";
+import { inputNeeds } from "./input.js";
 import { runStep } from "./steps.js";
+import { checkXrStep, type XrStep } from "./xr.js";
 import { settle } from "./clock.js";
 import { formatIssues } from "./util.js";
 import { A11Y_INIT, a11yProbe, formatA11y, type A11yReport } from "./a11y.js";
@@ -37,7 +39,7 @@ export interface CheckOptions {
   threshold?: number;
   /** Where baselines and diffs live. Default <folder>/.threesmith. */
   stateDir?: string;
-  /** Steps to run (click, press, drag, wheel, wait) after the scene has started and before the screenshot. */
+  /** Steps to run (click, press, drag, wheel, wait, xr) after the scene has started and before the screenshot. */
   steps?: Step[];
   /** Read the live scene graph and diagnose why objects are not visible. Done anyway when the frame is blank. */
   inspect?: boolean;
@@ -65,15 +67,23 @@ export type Step =
   | { type: "press"; key: string }
   | { type: "drag"; from: [number, number]; to: [number, number] }
   | { type: "wheel"; deltaY: number }
-  | { type: "wait-for"; selector: string; timeout?: number };
+  | { type: "wait-for"; selector: string; timeout?: number }
+  | XrStep;
 
 export function parseSteps(input: string): Step[] {
   const data = JSON.parse(input) as unknown;
   if (!Array.isArray(data)) throw new Error("steps must be a JSON array");
-  const types = new Set(["wait", "click", "press", "drag", "wheel", "wait-for"]);
-  for (const s of data) {
+  const types = new Set(["wait", "click", "press", "drag", "wheel", "wait-for", "xr"]);
+  for (const [i, s] of data.entries()) {
     if (!s || typeof s !== "object" || !types.has((s as { type?: string }).type ?? "")) {
       throw new Error(`unknown step ${JSON.stringify(s)}; types: ${[...types].join(", ")}`);
+    }
+    if ((s as { type: string }).type === "xr") {
+      try {
+        checkXrStep(s);
+      } catch (e) {
+        throw new Error(`step ${i + 1} (xr): ${(e as Error).message}`);
+      }
     }
   }
   return data as Step[];
@@ -212,7 +222,8 @@ export async function check(opts: CheckOptions): Promise<CheckResult> {
   if (opts.baseline !== undefined) assertFileName(opts.baseline, "the baseline name");
   const other = opts.browser === "chromium" ? undefined : opts.browser;
   if (other && opts.webgpu) throw new Error(`webgpu works in Chromium only, not in ${other}: leave one of the two out`);
-  const opened = await openPage({ ...opts, init: [INIT, INSPECT_INIT, ...(opts.a11y ? [A11Y_INIT] : [])] });
+  const needs = await inputNeeds(opts.steps ?? []);
+  const opened = await openPage({ ...opts, init: [INIT, INSPECT_INIT, ...(opts.a11y ? [A11Y_INIT] : []), ...needs.init] });
   const { page, url, issues } = opened;
   const stateDir = opened.stateDir;
   const result: CheckResult = {

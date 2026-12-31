@@ -26,7 +26,7 @@ export const TOOLSETS = {
   ],
   run: ["three_check", "three_inspect", "three_look", "three_layout", "three_capture", "three_reference", "three_play", "three_feel", "three_scenario", "three_perf", "three_device", "three_leaks", "three_compare"],
   live: ["three_session", "three_page", "three_tune", "three_animation"],
-  build: ["three_assets", "three_decoders", "three_gltf", "three_build"],
+  build: ["three_assets", "three_asset_search", "three_decoders", "three_gltf", "three_build"],
   model: ["three_model_brief", "three_model_identify", "three_model_spec", "three_model_build", "three_model_view", "three_model_lint", "three_model_inspect", "three_model_code", "three_model_library"],
 } as const satisfies Record<string, readonly string[]>;
 
@@ -62,7 +62,7 @@ export function enabledTools(list?: string | readonly string[]): Set<string> {
 /** Tools a read-only server leaves out: they always change project files. */
 export const WRITE_ONLY_TOOLS: readonly string[] = ["three_undo", "three_build"];
 
-const DRY_RUN_TOOLS = new Set(["three_fix", "three_migrate", "three_decoders", "three_gltf"]);
+const DRY_RUN_TOOLS = new Set(["three_fix", "three_migrate", "three_decoders", "three_gltf", "three_asset_search"]);
 
 /** Why a read-only server refuses this call, or undefined when it may run. Dry runs still work. */
 export function readOnlyRefusal(tool: string, args: Record<string, unknown>): string | undefined {

@@ -1,12 +1,16 @@
 ---
 name: assets
-description: Load models and textures in a three.js project without 404s or decoder errors. Use when adding a .glb/.gltf, when a model is Draco, KTX2 (Basis) or meshopt compressed, when GLTFLoader says "No DRACOLoader instance provided", "setKTX2Loader must be called", "setMeshoptDecoder must be called", "expected magic word 00 61 73 6d" or "Unexpected token '<'", or after a three upgrade broke KTX2 textures.
+description: Find free textures, HDRs and models, and load them in a three.js project without 404s or decoder errors. Use when a scene needs a real texture, environment map or model, when adding a .glb/.gltf, when a model is Draco, KTX2 (Basis) or meshopt compressed, when GLTFLoader says "No DRACOLoader instance provided", "setKTX2Loader must be called", "setMeshoptDecoder must be called", "expected magic word 00 61 73 6d" or "Unexpected token '<'", or after a three upgrade broke KTX2 textures.
 argument-hint: "[folder or model, optional]"
 ---
 
 # Models, textures and their decoders
 
 Work on $ARGUMENTS (or the project).
+
+When the scene needs a texture, an environment map or a model that is not in the project, never invent a URL:
+`three_asset_search` with `query` finds free CC0 ones, with `id` it shows the files and the material property each map
+belongs in, and `write: true` saves them in the served folder. Then the steps below.
 
 1. `three_assets`: every path in the code resolved like the dev server and a static host (public/ served at /, the
    page's folder). Fix missing files and wrong capitals first: a 404 reaches GLTFLoader as an HTML page.

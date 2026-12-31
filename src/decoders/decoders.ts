@@ -187,14 +187,24 @@ function firstMatch(files: SourceFile[], re: RegExp): Loc | undefined {
   return undefined;
 }
 
+/** The bundler of a project ("vite", "webpack", ...), or "none". */
+function bundlerOf(root: string, packageJson: ReturnType<typeof collect>["packageJson"]): string {
+  const deps = { ...(packageJson?.dependencies ?? {}), ...(packageJson?.devDependencies ?? {}) };
+  return BUNDLERS.find((b) => b in deps) ?? (["vite.config.js", "vite.config.ts", "vite.config.mjs"].some((c) => existsSync(join(root, c))) ? "vite" : "none");
+}
+
+/** The folder served at "/": public/ when there is one or a bundler; undefined when files are served next to the page. */
+export function servedFolder(root: string): string | undefined {
+  return publicDirOf(root) ?? (bundlerOf(root, collect(root).packageJson) !== "none" ? "public" : undefined);
+}
+
 export function planDecoders(opts: DecoderOptions): DecoderPlan {
   const root = projectRootOf(opts.path);
   const collected = collect(root);
   const files = collected.files;
   const install = findThree(root, opts.three);
   const libs = install ? join(install.root, "examples", "jsm", "libs") : undefined;
-  const deps = { ...(collected.packageJson?.dependencies ?? {}), ...(collected.packageJson?.devDependencies ?? {}) };
-  const bundler = BUNDLERS.find((b) => b in deps) ?? (["vite.config.js", "vite.config.ts", "vite.config.mjs"].some((c) => existsSync(join(root, c))) ? "vite" : "none");
+  const bundler = bundlerOf(root, collected.packageJson);
   const usesDrei = files.some((f) => /\buseGLTF\b/.test(f.text));
   const framework: Framework = opts.framework && opts.framework !== "auto" ? opts.framework : files.some((f) => f.r3f) && usesDrei ? "r3f" : "vanilla";
   const pages = files.filter((f) => /\.html?$/.test(f.path) && /<script[^>]*type=["']module["']/.test(f.raw));

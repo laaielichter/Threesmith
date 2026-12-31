@@ -1,6 +1,6 @@
 # Privacy
 
-Threesmith runs on your machine and sends nothing anywhere.
+Threesmith runs on your machine and sends nothing about your project anywhere.
 
 - It reads the files of the project you point it at, and the installed `three` package, to answer lookups and reviews.
 - The browser check starts a local web server on `127.0.0.1` (random port) that serves only the folder you give it, and
@@ -12,7 +12,11 @@ Threesmith runs on your machine and sends nothing anywhere.
   `three_dream` a few counters: API names that were looked up and not found, console messages nothing explained (as
   scrubbed templates), which tools had their writes undone, and how many sessions started. No code, file names or
   paths. `THREESMITH_LEARN=0` turns all of it off.
-- No telemetry, no accounts. One network call of its own, and only when you ask for it: comparing your page with
-  another three.js release (`three_compare`) runs `npm view three versions` and `npm pack three@<version>` with your
-  own npm, registry and proxy settings, and keeps the release in `$THREESMITH_HOME/three/`. Nothing about your
-  project is sent. A release that is already there, or a folder you point it at, needs no network.
+- No telemetry, no accounts. Two tools make network calls of their own, and only when you ask for it. Nothing about
+  your project is sent.
+  - Comparing your page with another three.js release (`three_compare`) runs `npm view three versions` and
+    `npm pack three@<version>` with your own npm, registry and proxy settings, and keeps the release in
+    `$THREESMITH_HOME/three/`. A release that is already there, or a folder you point it at, needs no network.
+  - Searching free assets (`three_asset_search`, `threesmith assets search` and `get`) asks `polyhaven.com` and
+    `ambientcg.com`. They get the ids of the assets shown or saved, ambientCG also your search words, and both the
+    name and version of Threesmith. The list of Poly Haven is kept for a day in `$THREESMITH_HOME/assets/`.

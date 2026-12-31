@@ -16,7 +16,7 @@ Only the latest release is supported.
   people you do not trust like any other code you run. Its static server listens on `127.0.0.1` only and serves nothing
   outside the folder you give it.
 - It writes only `.threesmith/` (screenshots, baselines, diffs) in the folder it checks.
-- Nothing leaves your machine; see [PRIVACY.md](PRIVACY.md).
+- Nothing about your project leaves your machine; see [PRIVACY.md](PRIVACY.md).
 
 ## How releases are made
 
