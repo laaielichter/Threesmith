@@ -651,8 +651,14 @@ export const SCENE_RULES: Rule[] = [
           const bad = m[2] ?? "";
           const good = right[bad];
           if (!good) continue;
-          // A ShaderMaterial / RawShaderMaterial declaring `attribute vec3 positions` really means that name.
-          if (new RegExp(String.raw`\b(?:attribute|in)\s+(?:float|vec[234]|mat[234]|int)\s+${bad}\b`).test(ctx.all)) continue;
+          const open = f.text.indexOf("(", m.index ?? 0);
+          const args = open >= 0 ? callArgs(f.text, open) : undefined;
+          const second = args ? splitTop(f.text.slice(args.start, args.end))[1]?.text.trim() ?? "" : "";
+          // DOM Element.setAttribute('colors', 'red blue') or numeric string/number attribute.
+          if (/^(['"`])[\s\S]*\1$/.test(second) || new RegExp(String.raw`^${numberLiteral}$`).test(second)) continue;
+          // A ShaderMaterial / RawShaderMaterial declaring `attribute [precision] vec3 positions` or TSL `attribute('colors', ...)` really means that name.
+          if (new RegExp(String.raw`\b(?:attribute|in)\s+(?:(?:highp|mediump|lowp)\s+)?(?:float|vec[234]|mat[234]|int)\s+${bad}\b`).test(ctx.all)) continue;
+          if (new RegExp(String.raw`\battribute\s*\(\s*(['"\`])${bad}\1`).test(ctx.all)) continue;
           report(f, m.index ?? 0, {
             message: `\`setAttribute('${bad}', ...)\` is ignored by three.js built-in materials; three reads \`'${good}'\`.`,
             fix: `Rename the attribute to \`'${good}'\`: geometry.setAttribute( '${good}', ... ).`,

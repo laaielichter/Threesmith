@@ -217,7 +217,12 @@ export const CASES: RuleCase[] = [
   {
     id: "attribute-name-plural",
     fire: { "a.js": `${T}const geometry = new THREE.BufferGeometry();\ngeometry.setAttribute('positions', new THREE.BufferAttribute(new Float32Array(9), 3));\n` },
-    quiet: { "a.js": `${T}const geometry = new THREE.BufferGeometry();\ngeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));\ngeometry.setAttribute('aOffset', new THREE.BufferAttribute(new Float32Array(9), 3));\n`, "b.js": `${T}const geometry = new THREE.BufferGeometry();\ngeometry.setAttribute('positions', new THREE.BufferAttribute(new Float32Array(9), 3));\nconst m = new THREE.ShaderMaterial({ vertexShader: 'attribute vec3 positions;\nvoid main() { gl_Position = vec4(positions, 1.0); }' });\n` },
+    quiet: {
+      "a.js": `${T}const geometry = new THREE.BufferGeometry();\ngeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));\ngeometry.setAttribute('aOffset', new THREE.BufferAttribute(new Float32Array(9), 3));\nel.setAttribute('colors', 'red blue');\nel.setAttribute('colors', 1);\n`,
+      "b.js": `${T}const geometry = new THREE.BufferGeometry();\ngeometry.setAttribute('positions', new THREE.BufferAttribute(new Float32Array(9), 3));\nconst m = new THREE.ShaderMaterial({ vertexShader: 'attribute vec3 positions;\nvoid main() { gl_Position = vec4(positions, 1.0); }' });\n`,
+      "c.js": `${T}const geometry = new THREE.BufferGeometry();\ngeometry.setAttribute('positions', new THREE.BufferAttribute(new Float32Array(9), 3));\nconst m = new THREE.ShaderMaterial({ vertexShader: 'attribute highp vec3 positions;\nvoid main() { gl_Position = vec4(positions, 1.0); }' });\n`,
+      "d.js": `${T}const geometry = new THREE.BufferGeometry();\ngeometry.setAttribute('colors', new THREE.BufferAttribute(new Float32Array(9), 3));\nconst c = attribute('colors', 'vec3');\n`,
+    },
   },
   {
     id: "update-range-removed",
