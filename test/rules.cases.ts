@@ -637,4 +637,14 @@ window.addEventListener("click", (e) => {
       "a.js": `${T}const sun = new THREE.DirectionalLight();\nsun.shadow.camera.left = -50;\naddEventListener('click', () => {\n  sun.shadow.camera.right = 50;\n  sun.shadow.camera.updateProjectionMatrix();\n});\n`,
     },
   },
+  {
+    id: "position-item-size",
+    fire: {
+      "a.js": `${T}const geometry = new THREE.BufferGeometry();\ngeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 2));\ngeometry.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(6), 3));\n`,
+    },
+    quiet: {
+      "a.js": `${T}import { vert } from './shader.js';\nconst geometry = new THREE.BufferGeometry();\ngeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));\ngeometry.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(6), 2));\ngeometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(12), 4));\ngeometry.setAttribute('position', new THREE.BufferAttribute(arr, stride));\nconst quad = new THREE.BufferGeometry();\nquad.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 2));\nnew THREE.RawShaderMaterial({ vertexShader: 'attribute vec2 position; void main() { gl_Position = vec4(position, 0.0, 1.0); }' });\nconst glsl3 = new THREE.BufferGeometry();\nglsl3.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(9), 3));\nnew THREE.Mesh(glsl3, new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vert }));\n`,
+      "shader.js": `export const vert = 'in highp vec3 uv; void main() {}';\n`,
+    },
+  },
 ];

@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { colorComponents } from "./color-components.js";
 import { maskStrings } from "./extra-util.js";
-import { assignedName, buildExports, callArgs, closeOf, esc, legacy, loopBodies, numberLiteral, splitTop, usesOf, whole } from "./parse.js";
+import { assignedName, buildExports, callArgs, closeOf, esc, legacy, loopBodies, numberLiteral, shaderMaterials, splitTop, usesOf, whole, type ShaderMaterialUse } from "./parse.js";
 import type { SourceFile } from "./source.js";
 import type { Ctx, Report, Rule } from "./types.js";
 
@@ -2092,6 +2092,132 @@ export const SCENE_RULES: Rule[] = [
             });
             break;
           }
+        }
+      }
+    },
+  },
+  {
+    id: "position-item-size",
+    category: "correctness",
+    severity: "error",
+    title: "Wrong itemSize for standard BufferGeometry attribute",
+    message: "A standard BufferGeometry attribute uses a fixed number of components per vertex; the wrong itemSize scrambles vertex data.",
+    fix: "Use the standard itemSize: position 3, normal 3, uv 2, tangent 4, color 3 or 4.",
+    check(ctx, report) {
+      const expected: Record<string, readonly number[]> = {
+        position: [3],
+        normal: [3],
+        uv: [2],
+        tangent: [4],
+        color: [3, 4],
+      };
+      const builtinMatRe = /\bnew\s+(?:[\w$]+\.)?(?:Mesh\w*Material|PointsMaterial|Line(?:Basic|Dashed)Material|SpriteMaterial|ShadowMaterial)\s*\(/g;
+      const renderableRe = /\bnew\s+(?:[\w$]+\.)?(?:Mesh|Points|Line|LineSegments|LineLoop|InstancedMesh|SkinnedMesh)\s*\(/g;
+
+      for (const f of ctx.three) {
+        const fileShaders = shaderMaterials(ctx.files, [f]);
+        const shaderByVar = new Map<string, ShaderMaterialUse>();
+        for (const use of fileShaders) {
+          const varName = assignedName(f.text, use.at);
+          if (varName) shaderByVar.set(varName, use);
+        }
+        const builtinMatVars = new Set<string>();
+        for (const bm of f.text.matchAll(builtinMatRe)) {
+          const varName = assignedName(f.text, bm.index ?? 0);
+          if (varName) builtinMatVars.add(varName);
+        }
+
+        // Collect explicit geometry -> material pairings in this file so a valid custom
+        // shader on one geometry does not silence a wrong itemSize on a standard mesh.
+        const pairings = new Map<string, { matText: string; start: number; end: number }[]>();
+        for (const rm of f.text.matchAll(renderableRe)) {
+          const ra = callArgs(f.text, (rm.index ?? 0) + rm[0].length - 1);
+          if (!ra) continue;
+          const rparts = splitTop(f.text.slice(ra.start, ra.end));
+          const geomArg = rparts[0]?.text.trim();
+          const matPart = rparts[1];
+          if (!geomArg || !matPart) continue;
+          const list = pairings.get(geomArg) ?? [];
+          list.push({ matText: matPart.text.trim(), start: ra.start + matPart.at, end: ra.start + matPart.at + matPart.text.length });
+          pairings.set(geomArg, list);
+        }
+
+        for (const m of f.text.matchAll(/\.setAttribute\s*\(/g)) {
+          const at = m.index ?? 0;
+          const a = callArgs(f.text, at + m[0].length - 1);
+          if (!a) continue;
+          const parts = splitTop(f.text.slice(a.start, a.end));
+          const nameMatch = parts[0] && /^\s*['"](position|normal|uv|tangent|color)['"]\s*$/.exec(parts[0].text);
+          const attrPart = parts[1];
+          if (!nameMatch || !attrPart) continue;
+          const attrName = nameMatch[1] as string;
+          const allowed = expected[attrName];
+          if (!allowed) continue;
+          const ctor = /new\s+(?:[\w$]+\.)?(?:[A-Z]\w*)?BufferAttribute\s*\(/.exec(attrPart.text);
+          if (!ctor) continue;
+          const inner = callArgs(attrPart.text, ctor.index + ctor[0].length - 1);
+          if (!inner) continue;
+          const sizePart = splitTop(attrPart.text.slice(inner.start, inner.end))[1];
+          const sizeMatch = sizePart && /^\s*(\d+)\s*$/.exec(sizePart.text);
+          if (!sizeMatch) continue;
+          const size = Number(sizeMatch[1]);
+          if (allowed.includes(size)) continue;
+
+          const glslType = size === 1 ? "(?:float|int|uint)" : `[iub]?vec${size}`;
+          const shaderDecl = new RegExp(
+            String.raw`\b(?:attribute|in)\s+(?:(?:lowp|mediump|highp)\s+)?${glslType}\s+${attrName}\b`,
+          );
+          const declaresAttr = (use: ShaderMaterialUse): boolean => Boolean(use.vertex?.code && shaderDecl.test(use.vertex.code));
+
+          // Check whether this geometry is explicitly paired with a material in the same file.
+          const receiverMatch = /([\w$]+(?:\.[\w$]+)*)\s*$/.exec(f.text.slice(0, at));
+          const receiver = receiverMatch?.[1];
+          const pairs = receiver ? pairings.get(receiver) : undefined;
+
+          let suppressed = false;
+          if (pairs && pairs.length > 0) {
+            let knownShaderMatch = false;
+            let knownNonMatching = false;
+            let unresolved = false;
+            for (const p of pairs) {
+              const inlineShader = fileShaders.find((u) => u.at >= p.start && u.at <= p.end);
+              if (inlineShader) {
+                if (declaresAttr(inlineShader)) knownShaderMatch = true;
+                else knownNonMatching = true;
+              } else if (/^[\w$]+$/.test(p.matText)) {
+                const varShader = shaderByVar.get(p.matText);
+                if (varShader) {
+                  if (declaresAttr(varShader)) knownShaderMatch = true;
+                  else knownNonMatching = true;
+                } else if (builtinMatVars.has(p.matText)) {
+                  knownNonMatching = true;
+                } else {
+                  unresolved = true;
+                }
+              } else if (new RegExp(builtinMatRe.source).test(p.matText)) {
+                knownNonMatching = true;
+              } else {
+                unresolved = true;
+              }
+            }
+            // Suppress only when every known material pairing matches the custom attribute
+            // (or, if a pairing is unresolved, fall back conservatively to this file's own shaders).
+            if (knownShaderMatch && !knownNonMatching) suppressed = true;
+            else if (!knownNonMatching && unresolved && fileShaders.some(declaresAttr)) suppressed = true;
+          } else {
+            // Conservative fallback when no geometry-to-material pairing is statically visible:
+            // stay quiet only if this same file constructs a ShaderMaterial/RawShaderMaterial
+            // whose resolved vertex shader (inline or imported) declares the attribute with this size.
+            // Unrelated files in the project never suppress this file.
+            if (fileShaders.some(declaresAttr)) suppressed = true;
+          }
+          if (suppressed) continue;
+
+          const want = allowed.join(" or ");
+          report(f, at, {
+            message: `Attribute '${attrName}' expects itemSize ${want}, not ${size}; vertices will be read from the wrong offsets.`,
+            fix: `Pass ${allowed[0]} as the itemSize for '${attrName}': new THREE.BufferAttribute(array, ${allowed[0]}).`,
+          });
         }
       }
     },

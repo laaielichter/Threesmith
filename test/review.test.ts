@@ -563,6 +563,41 @@ describe("color-components-255", () => {
       "{ const x = 1, T = graphics; new T.Color(255, 0, 0); }",
     ].join("\n"))).toEqual([]);
   });
+
+  it("position-item-size scopes custom shader exceptions and still reports standard meshes in mixed projects", () => {
+    const crossFile = reviewFiles({
+      "bad.js": [
+        "import * as THREE from 'three';",
+        "const bad = new THREE.BufferGeometry();",
+        "bad.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 2));",
+        "new THREE.Mesh(bad, new THREE.MeshStandardMaterial());",
+      ].join("\n"),
+      "quad.js": [
+        "import * as THREE from 'three';",
+        "const quad = new THREE.BufferGeometry();",
+        "quad.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 2));",
+        "new THREE.Mesh(quad, new THREE.RawShaderMaterial({ vertexShader: 'attribute vec2 position; void main() { gl_Position = vec4(position, 0.0, 1.0); }' }));",
+      ].join("\n"),
+    });
+    const crossHits = crossFile.findings.filter((f) => f.rule === "position-item-size");
+    expect(crossHits.map((f) => `${f.file}:${f.line}`)).toEqual(["bad.js:3"]);
+
+    const sameFile = reviewFiles({
+      "mixed.js": [
+        "import * as THREE from 'three';",
+        "const bad = new THREE.BufferGeometry();",
+        "bad.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 2));",
+        "const stdMat = new THREE.MeshStandardMaterial();",
+        "new THREE.Mesh(bad, stdMat);",
+        "const quad = new THREE.BufferGeometry();",
+        "quad.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 2));",
+        "const quadMat = new THREE.RawShaderMaterial({ vertexShader: 'attribute vec2 position; void main() { gl_Position = vec4(position, 0.0, 1.0); }' });",
+        "new THREE.Mesh(quad, quadMat);",
+      ].join("\n"),
+    });
+    const sameHits = sameFile.findings.filter((f) => f.rule === "position-item-size");
+    expect(sameHits.map((f) => `${f.file}:${f.line}`)).toEqual(["mixed.js:3"]);
+  });
 });
 
 describe("scoring", () => {
