@@ -277,4 +277,12 @@ ERROR: 0:120: 'assign' : cannot convert from 'const mediump float' to 'out highp
     expect(ids("hello world")).toEqual([]);
   });
 
+  it("explains VSM shadow maps with a PointLight", () => {
+    const [warning] = explain("WebGLShadowMap: VSM shadow maps are not supported for PointLights. Use PCF or BasicShadowMap instead.", index);
+    expect(warning?.id).toBe("vsm-point-light");
+    expect(warning?.fix).toContain("PCFShadowMap");
+    expect(ids("THREE.WebGLShadowMap: VSM shadow maps are not supported for PointLights. Use PCF or BasicShadowMap instead.")).toEqual(["vsm-point-light"]);
+    expect(ids("hello world")).toEqual([]);
+  });
+
 });

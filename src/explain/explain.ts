@@ -527,6 +527,13 @@ const PATTERNS: Pattern[] = [
     fix: "Set material.premultipliedAlpha = true (and transparent: true when the object must blend with what is behind it), or use a supported mode such as NormalBlending.",
     detail: (m) => `\`${m[1] ?? ""}\` needs premultipliedAlpha: true.`,
   },
+  {
+    id: "vsm-point-light",
+    re: /(?:THREE\.)?WebGLShadowMap: VSM shadow maps are not supported for PointLights/,
+    title: "VSMShadowMap does not support PointLight shadows",
+    cause: "WebGLShadowMap skips shadow map rendering for PointLight when renderer.shadowMap.type is THREE.VSMShadowMap, because variance shadow maps only work on 2D shadow maps and not omnidirectional point-light shadows.",
+    fix: "Set renderer.shadowMap.type = THREE.PCFShadowMap (or THREE.BasicShadowMap) for PointLight shadows, or let a DirectionalLight or SpotLight cast the shadow instead.",
+  },
 ];
 
 export function explain(message: string, index?: ApiIndex): Explanation[] {
