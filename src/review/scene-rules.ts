@@ -1174,6 +1174,29 @@ export const SCENE_RULES: Rule[] = [
     },
   },
   {
+    id: "attribute-name-plural",
+    category: "correctness",
+    severity: "warn",
+    title: "Plural buffer attribute name",
+    message: "BufferGeometry stores built-in attributes under singular names; a plural name leaves the mesh invisible.",
+    fix: "Use the singular built-in name: position, normal, uv or color.",
+    check(ctx, report) {
+      const plural: Record<string, string> = { positions: "position", normals: "normal", uvs: "uv", colors: "color", vertices: "position" };
+      for (const f of ctx.three) {
+        // A ShaderMaterial that declares `attribute vec3 positions` really means that name.
+        const declared = new Set([...f.text.matchAll(/\battribute\s+(?:lowp|mediump|highp\s+)?\w+\s+([A-Za-z_]\w*)\s*;/g)].map((m) => m[1]));
+        for (const m of f.text.matchAll(/\.setAttribute\s*\(\s*['"](positions|normals|uvs|colors|vertices)['"]/g)) {
+          if (declared.has(m[1])) continue;
+          const right = plural[m[1] ?? ""];
+          report(f, m.index ?? 0, {
+            message: `three.js reads the built-in attribute "${right}", not "${m[1]}", so the mesh renders nothing.`,
+            fix: `Use geometry.setAttribute('${right}', ...) instead of '${m[1]}'.`,
+          });
+        }
+      }
+    },
+  },
+  {
     id: "clock-elapsed-and-delta",
     category: "correctness",
     severity: "error",

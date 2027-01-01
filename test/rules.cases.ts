@@ -375,6 +375,11 @@ window.addEventListener("click", (e) => {
     quiet: { "a.js": `${T}mesh.rotation.x = Math.PI / 2;\ncube.rotation.set(0, 1.5, 0);\nmesh.rotation.y = 0.90;\nmesh.rotateX(Math.PI / 2);\nmesh.rotateX(-Math.PI / 2);\nmesh.rotateY(0.5);\nmesh.rotateY(delta * 2);\nmesh.rotateZ(angle);\nmesh.rotateX(90.5);\nmesh.rotateX(0.90);\nmesh.rotateY(1800);\nmesh.rotateX(THREE.MathUtils.degToRad(90));\nmesh.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2);\nmesh.rotateOnAxis(new THREE.Vector3(0, 1, 0), 0.02);\nmesh.rotateOnWorldAxis(axis, 90 * Math.PI / 180);\n` },
   },
   {
+    id: "attribute-name-plural",
+    fire: { "a.js": `${T}const geometry = new THREE.BufferGeometry();\ngeometry.setAttribute('positions', new THREE.BufferAttribute(new Float32Array(9), 3));\ngeometry.setAttribute('normals', new THREE.BufferAttribute(new Float32Array(9), 3));\n` },
+    quiet: { "a.js": `${T}const geometry = new THREE.BufferGeometry();\ngeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));\ngeometry.setAttribute('aOffset', new THREE.BufferAttribute(new Float32Array(9), 3));\nconst m = new THREE.ShaderMaterial({ vertexShader: 'attribute vec3 positions; void main() { gl_Position = vec4(positions, 1.0); }' });\n` },
+  },
+  {
     id: "linewidth-ignored",
     fire: { "a.js": `${T}const m = new THREE.LineBasicMaterial({ color: 0xffffff, linewidth: 3 });\n` },
     quiet: { "a.js": `${T}import { LineMaterial } from 'three/addons/lines/LineMaterial.js';\nconst m = new LineMaterial({ linewidth: 3 });\nconst b = new THREE.LineBasicMaterial({ linewidth: 1 });\n` },
